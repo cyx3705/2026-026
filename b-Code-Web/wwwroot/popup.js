@@ -6,12 +6,13 @@ export function closePopup(owner) {if(current&&(!owner||current.owner===owner))c
 
 // REQ-WEB-029: the same panel instance opens at its button/pointer on desktop,
 // and uses the existing full-screen history/focus host on a narrow viewport.
-export function renderPopup(node,context,{panel,dialog,report,active}) {
+export function renderPopup(node,context,{panel,content:child,dialog,report,active}) {
   const trigger=(node.trigger??'button').trim().toLowerCase(),contextual=trigger==='context',title=node.text||'更多';
   if(contextual&&context.contextPopup)return el('p',`弹出层 ${node.id??title} 声明了 trigger=context，但本页已经接了一个；右键只有一次，第二个不会被接上`,'notice');
   const warning=trigger&&!['button','context'].includes(trigger)?`弹出层 ${node.id??title} 的 trigger=${node.trigger} 无法识别，按 button 处理；只支持 button / context`:'';
   if(warning)report(warning);
-  const content=panel(node,context),surface=el('div',undefined,'page-popup');
+  const content=child??panel(node,context),surface=el('div',undefined,'page-popup');
+  if(child)surface.classList.add('page-popup-content');
   surface.setAttribute('popover','auto');surface.setAttribute('role','dialog');surface.setAttribute('aria-label',title);
   surface.id=`popup-${crypto.randomUUID()}`;surface.append(content);
   const opener=contextual?context.element:button(title,()=>open(),report);
@@ -46,6 +47,7 @@ export function renderPopup(node,context,{panel,dialog,report,active}) {
     previousFocus=doc.activeElement;
     if(view.matchMedia('(max-width:700px)').matches||!surface.showPopover) {
       modal=dialog(title,content);const opened=modal;
+      if(child)modal.classList.add('page-popup-dialog');
       modal.addEventListener('close',()=>{if(modal!==opened)return;modal=undefined;if(current?.surface===surface)current=undefined;if(!contextual)opener.setAttribute('aria-expanded','false');},{once:true});
     } else {
       surface.append(content);(opener.closest('dialog')??doc.body).append(surface);surface.showPopover();
@@ -64,7 +66,14 @@ export function renderPopup(node,context,{panel,dialog,report,active}) {
     }
     current={surface,owner:context,close};
     if(!contextual)opener.setAttribute('aria-expanded','true');
+    void Promise.all((context.revealers??[]).map(reveal=>reveal())).catch(report);
   };
+  if(node.id){
+    const popups=context.popups??=new Map();
+    const entry={opener,isOpen:()=>!!modal?.open||expanded(),open:()=>{if(!entry.isOpen())open();},close:()=>{close();restoreFocus();}};
+    popups.set(node.id,entry);
+    context.disposers.push(()=>{if(popups.get(node.id)===entry)popups.delete(node.id);});
+  }
   surface.addEventListener('toggle',event=>{
     if(event.newState==='closed'&&surface.isConnected&&!expanded())close();
   });

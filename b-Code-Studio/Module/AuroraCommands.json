@@ -307,6 +307,15 @@
     "readonly": true
   },
   {
+    "name": "aurora.ui.popup",
+    "summary": "打开或关闭当前页面内已声明的浮动弹出层",
+    "example": "aurora.ui.popup name=tools on=true",
+    "parameters": [
+      { "name": "name", "description": "弹出层节点 id", "required": true, "position": 0 },
+      { "name": "on", "description": "true 打开，false 关闭；不改变页面停靠", "type": "bool", "default": "true", "position": 1 }
+    ]
+  },
+  {
     "name": "aurora.ui.dialog",
     "summary": "显示消息、确认、输入或选项弹窗",
     "example": "aurora.ui.dialog kind=confirm title=确认 body=\"覆盖现有文件？\" danger=true",

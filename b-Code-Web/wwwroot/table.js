@@ -57,7 +57,10 @@ export async function renderTable(node, context, hooks) {
       b.onclick = () => { closeMenu(true); Promise.resolve().then(item.run).catch(hooks.report); };
       menu.append(b);
     }
-    (box.closest('dialog') ?? document.body).append(menu);
+    const layer=box.closest('dialog,[popover]');
+    (layer ?? document.body).append(menu);
+    layer?.addEventListener('beforetoggle',event=>{if(event.newState==='closed')closeMenu();},{signal});
+    layer?.addEventListener('close',()=>closeMenu(),{signal});
     menu.style.left = `${Math.max(0, Math.min(x, innerWidth - menu.offsetWidth))}px`;
     menu.style.top = `${Math.max(0, Math.min(y, innerHeight - menu.offsetHeight))}px`;
     menu.querySelector('button:not(:disabled)')?.focus();

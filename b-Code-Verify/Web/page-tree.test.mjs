@@ -1,6 +1,15 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {validateNodeTree,nodeIssue,missingReport} from '../../b-Code-Web/wwwroot/page-tree.js';
+import {validateNodeTree,nodeIssue,missingReport,walkPageNodes} from '../../b-Code-Web/wwwroot/page-tree.js';
+
+test('REQ-WEB-053: header popup content participates in validation and all node queries',()=>{
+  const node={type:'chatTimeline',headerActions:[{popup:{type:'popup',id:'tools',content:{type:'stack',children:[{type:'table',id:'nested'},{type:'FutureItem'}]}}}]};
+  validateNodeTree(node);const ids=[];walkPageNodes(node,n=>{if(n.id)ids.push(n.id);});assert.deepEqual(ids,['tools','nested']);
+  assert.equal(missingReport([{id:'chat',owner:'Demo',content:node}]).data[0].component,'FutureItem');
+  assert.throws(()=>validateNodeTree({type:'chatTimeline',headerActions:[{popup:{type:'table'}}]}),/popup 节点/);
+  assert.throws(()=>validateNodeTree({type:'popup',content:{type:'text'},rows:[]}),/只能选一个/);
+  assert.throws(()=>validateNodeTree({type:'chatTimeline',headerActions:[{action:'send',popup:{type:'popup'}}]}),/只能选一个/);
+});
 
 test('REQ-WEB-035: missing diagnostics include hidden branches, merge component names and owners, exclude retired controls and unreachable children',()=>{
   const pages=[{id:'a',owner:'HistoryA',content:{type:'STACK',children:[

@@ -19,6 +19,11 @@ export function validateNodeTree(node,path='content',depth=0) {
   array(node.headerActions,'headerActions',(item,location)=>{
     if(!record(item))throw new Error(`${location} 必须是对象`);
     for(const name of ['action','title','style'])string(item[name],`${location}.${name}`);
+    if(item.popup!=null){
+      if(item.action)throw new Error(`${location} 的 action 与 popup 只能选一个`);
+      validateNodeTree(item.popup,`${location}.popup`,depth+1);
+      if(nodeKind(item.popup)!=='popup')throw new Error(`${location}.popup 必须是 popup 节点`);
+    }
   });
   if(node.fill!=null&&typeof node.fill!=='boolean')throw new Error(`${path}.fill 必须是布尔值`);
   for(const name of ['dataSource','imageSource'])if(node[name]!=null){
@@ -28,6 +33,8 @@ export function validateNodeTree(node,path='content',depth=0) {
       throw new Error(`${path}.${name}.args 必须是文本字典`);
   }
   array(node.children,'children',(child,location)=>validateNodeTree(child,location,depth+1));
+  if(node.content!=null)validateNodeTree(node.content,`${path}.content`,depth+1);
+  if(nodeKind(node)==='popup'&&node.content!=null&&node.rows!=null)throw new Error(`${path} 的 content 与 rows 只能选一个`);
   for(const name of ['columns','rowActions','rows'])array(node[name],name,(item,location)=>{
     if(!record(item))throw new Error(`${location} 必须是对象`);
     if(name==='rows'){
@@ -43,6 +50,8 @@ export function walkPageNodes(node,visit,path='root') {
   if(!record(node))return;
   visit(node,path);
   if(containers.has(nodeKind(node)))for(const [index,child]of (node.children??[]).entries())walkPageNodes(child,visit,`${path}.${index}`);
+  if(nodeKind(node)==='popup'&&node.content)walkPageNodes(node.content,visit,`${path}.content`);
+  if(nodeKind(node)==='chattimeline')for(const [index,entry]of (node.headerActions??[]).entries())if(entry.popup)walkPageNodes(entry.popup,visit,`${path}.headerActions.${index}.popup`);
 }
 export function nodeIssue(node) {
   const type=nodeKind(node);

@@ -16,7 +16,9 @@ async function fixture(browser,content,{width=1440,height=1000}={}) {
     const command=route.request().postDataJSON().text;calls.push(command);
     const data=command==='vulcan.command.list'?[{commandName:'demo.ui.describe'},{commandName:'demo.ui.actions'}]
       :command==='demo.ui.describe'?{schemaVersion:1,owner:'HistoryDemo',pages:[{id:'layout',title:'布局页',placement:{side:'center'},content:current}]}
-      :command==='demo.ui.actions'?{schemaVersion:1,owner:'HistoryDemo',actions:[{id:'demo.inspect',command:'demo.inspect',args:{value:'{value}'}}]}
+      :command==='demo.ui.actions'?{schemaVersion:1,owner:'HistoryDemo',actions:[{id:'demo.inspect',command:'demo.inspect',args:{value:'{value}'}},
+        {id:'demo.close',command:'aurora.ui.popup',args:{name:'reference-popup',on:'false'}},
+        {id:'demo.open',command:'aurora.ui.popup',args:{name:'reference-popup',on:'true'}}]}
       :command==='demo.options'?['甲','乙']:command==='demo.rows'?Array.from({length:3},(_,i)=>({value:`第 ${i+1} 行`})) : [];
     return route.fulfill({json:{success:true,data}});
   });
@@ -26,6 +28,34 @@ async function fixture(browser,content,{width=1440,height=1000}={}) {
     if(programmatic)await page.locator('#reload').evaluate(button=>button.click());else await page.locator('#reload').click();await ready();}};
 }
 const bounds=locator=>locator.evaluate(node=>node.getBoundingClientRect().toJSON());
+
+// REQ-WEB-053: low-frequency tables belong to a header popup without creating or moving a page.
+test('REQ-WEB-053: header content popup keeps layout and drafts, loads its table and closes on desktop and mobile',async()=>{
+  const browser=await chromium.launch({channel:process.env.AURORA_BROWSER_CHANNEL||'msedge',headless:true});
+  try{
+    for(const width of [1440,390]){
+      const content={type:'stack',children:[{type:'chatTimeline',text:'当前会话',dataSource:{command:'demo.messages'},headerActions:[{popup:{type:'popup',id:'reference-popup',text:'词典',content:{type:'stack',children:[
+        {type:'panel',rows:[{widgets:[{kind:'text',text:'已熟单词：3'},{kind:'button',text:'关闭词典',action:'demo.close'}]}]},table('reference-words')
+      ]}}}]},panel('草稿'),{type:'panel',rows:[{widgets:[{kind:'button',text:'打开词典',action:'demo.open'}]}]}]};
+      const {page,calls,errors}=await fixture(browser,content,{width,height:1000});
+      const draft=page.getByRole('textbox',{name:'草稿',exact:true}),opener=page.locator('.chat-heading-actions').getByRole('button',{name:'词典',exact:true});
+      await draft.fill('保留这份输入');const original=await bounds(page.locator('section[data-page="layout"]'));
+      assert.equal(calls.filter(c=>c==='demo.rows').length,0);
+      const popup=page.getByRole('dialog',{name:'词典',exact:true});
+      await opener.click();await popup.getByText('第 1 行',{exact:true}).waitFor();
+      assert.equal(await popup.getByText('已熟单词：3',{exact:true}).count(),1);
+      if(width>700){const r=await bounds(popup),o=await bounds(opener);assert(r.x+r.width<=width+1);assert(r.y>=o.y);assert.deepEqual(await bounds(page.locator('section[data-page="layout"]')),original);}
+      await popup.locator('tbody tr').first().click({button:'right'});await page.getByRole('menuitem',{name:'查看本行',exact:true}).click();
+      assert(calls.some(c=>c.startsWith('demo.inspect')));assert.equal(await popup.isVisible(),true);
+      await popup.getByRole('button',{name:'关闭词典',exact:true}).click();await popup.waitFor({state:'detached'});
+      assert.equal(await draft.inputValue(),'保留这份输入');assert.equal(await opener.getAttribute('aria-expanded'),'false');
+      await page.getByRole('button',{name:'打开词典',exact:true}).click();await popup.waitFor();
+      if(width>700){await page.keyboard.press('Escape');await popup.waitFor({state:'detached'});await opener.click();await draft.click();await popup.waitFor({state:'detached'});}
+      else{await page.goBack();await popup.waitFor({state:'detached'});}
+      assert.equal(await draft.inputValue(),'保留这份输入');assert.deepEqual(errors,[]);await page.context().close();
+    }
+  }finally{await browser.close();}
+});
 
 test('REQ-WEB-029: fill reserves space without stretching panels; case-insensitive direction/gaps and caption match desktop',async()=>{
   const browser=await chromium.launch({channel:process.env.AURORA_BROWSER_CHANNEL||'msedge',headless:true});

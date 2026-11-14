@@ -53,6 +53,17 @@ export function createBrowserCommands({state,workspace,dialog:openDialog,dialogF
         +(broken.length?`\n\n${broken.length} 条断链：\n${broken.map(action=>`${action.id} → ${action.command}`).join('\n')}`:''),data:actions};
     }
     if(command==='aurora.ui.dialog')return showCommandDialog(args,dialog);
+    if(command==='aurora.ui.popup'){
+      const name=args.name??args[0],on=String(args.on??args[1]??'true').toLowerCase();
+      if(!name)throw new Error('缺少弹出层 name');
+      if(!['true','false'].includes(on))throw new Error('on 必须是 true 或 false');
+      const matches=[...state.contexts].flatMap(c=>[...(c.popups??[])].filter(([id])=>sameId(id,name)).map(([,entry])=>entry));
+      const target=matches.find(entry=>isVisible(entry.opener)&&(!ownerDocument||entry.opener.ownerDocument===ownerDocument))
+        ??matches.find(entry=>isVisible(entry.opener));
+      if(!target)throw new Error(`当前可见页面没有弹出层 ${name}`);
+      if(on==='true')target.open();else target.close();
+      return {success:true,message:`已${on==='true'?'打开':'关闭'}弹出层 ${name}`};
+    }
     if(['aurora.ui.selectfile','aurora.ui.selectdirectory'].includes(command)){
       const value=await selectSource(command,{inputs:new Map()},'',{dialog,selection:()=>state.selection});
       return {success:true,message:value?`已选择 ${value}`:'已取消选择',...(value?{data:value}:{})};

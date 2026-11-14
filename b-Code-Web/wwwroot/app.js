@@ -198,7 +198,8 @@ async function render(node, context) {
   if (type === 'text') return renderText(node);
   if (type === 'panel') return panel(node, context);
   if (type === 'popup') {
-    return renderPopup(node,context,{panel,dialog:pageDialog(context),report:pageReport(context),active:()=>state.contexts.has(context)});
+    const content=node.content?await render(node.content,context):undefined;
+    return renderPopup(node,context,{panel,content,dialog:pageDialog(context),report:pageReport(context),active:()=>state.contexts.has(context)});
   }
   if (['stack','grid'].includes(type)) {
     const children=[];
@@ -239,11 +240,16 @@ async function render(node, context) {
     if(node.source) context.followers.push(update); else box.append(tabs);
     update(); box.append(content); return box;
   }
-  if(['conversationlist','chattimeline'].includes(type))return (type==='conversationlist'?renderConversations:renderChat)(node,context,{
-    invoke,report:pageReport(context),dialog:pageDialog(context),catalog:()=>state.catalog,selection:()=>state.selection,
-    publish:(channel,row)=>publish(channel,row,context,node),
-    action:(id,row,additions,selection)=>action(id,context,row,additions,selection)
-  });
+  if(['conversationlist','chattimeline'].includes(type)){
+    const headerWidgets=new Map();
+    for(const entry of node.headerActions??[])if(entry.popup)headerWidgets.set(entry,await render(entry.popup,context));
+    return (type==='conversationlist'?renderConversations:renderChat)(node,context,{
+      headerWidgets,
+      invoke,report:pageReport(context),dialog:pageDialog(context),catalog:()=>state.catalog,selection:()=>state.selection,
+      publish:(channel,row)=>publish(channel,row,context,node),
+      action:(id,row,additions,selection)=>action(id,context,row,additions,selection)
+    });
+  }
   if (type==='swimlane') return renderGraph(node,context,{
     invoke,report:pageReport(context),selection:()=>state.selection,
     action:(id,row)=>action(id,context,row)

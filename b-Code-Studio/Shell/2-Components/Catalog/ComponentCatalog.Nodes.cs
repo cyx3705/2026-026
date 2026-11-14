@@ -34,7 +34,8 @@ public static partial class ComponentCatalog
                 new("imageSource.args", "map<string,string>", "固定参数、选择通道与 {image.path}；行集接受时固定选择快照"),
                 new("wordAction", "string", "逐词中文下方的英文单词点击动作；动作参数可引用词项字段 {word}/{lemma}"),
                 new("headerActions", "headerAction[]", "标题栏右侧动作按钮"),
-                new("headerActions.action", "string", "动作 id") { Required = true },
+                new("headerActions.action", "string", "动作 id，与 popup 二选一"),
+                new("headerActions.popup", "node", "嵌入标题栏右侧的 popup 节点；按钮和浮层使用 popup 自身的声明，与 action 二选一"),
                 new("headerActions.title", "string", "按钮文字") { Required = true },
                 new("headerActions.style", "string", "语义档位，例如 accent / danger / ghost"),
                 new("source", "string", "标题选择引用 {selection.<通道>.<列>}；该行 id 标识会话，subtitle 是副标题"),
@@ -186,13 +187,14 @@ public static partial class ComponentCatalog
             Name = "popup",
             Layer = ComponentLayer.Node,
             Model = typeof(PageNode),
-            Summary = "弹出层：低频编辑器不占版面，里面放的就是面板那几种小组件，点别处收起",
+            Summary = "弹出层：低频内容不占版面，可放面板或完整组件树，点别处收起",
             Fields =
             [
                 NodeType,
-                new("id", "string", "弹出层 id，作用同面板 id"),
+                new("id", "string", "弹出层 id，可由 aurora.ui.popup 打开或关闭；rows 模式同时作为面板 id"),
                 new("text", "string", "开关按钮文字") { Default = "更多" },
-                new("rows", "row[]", "与 panel 完全相同的行声明") { Required = true },
+                new("rows", "row[]", "与 panel 完全相同的行声明；与 content 二选一"),
+                new("content", "node", "完整组件树，可含表格、面板等；不注册独立页面，与 rows 二选一"),
                 new("trigger", "string", "怎么打开：button 自带一个按钮；context 不占版面、右键页面空白处唤起") { Default = "button", Values = ["button", "context"] },
             ],
             Example = """

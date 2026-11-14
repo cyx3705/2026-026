@@ -252,6 +252,12 @@ nav{overflow:auto;min-height:80px;flex:1}nav button{width:100%;text-align:left;m
 .node-caption { font-size:var(--font-small); }
 .page-popup { position:fixed;inset:auto;margin:0;width:min(480px,calc(100vw - 8px));min-width:min(260px,calc(100vw - 8px));max-height:min(430px,calc(100dvh - 8px));overflow:auto;padding:4px;border:1px solid var(--control-border);border-radius:var(--radius-inner);background:var(--surface);color:var(--ink); }
 .page-popup::backdrop { background:transparent; }
+.page-popup-content { height:min(430px,calc(100dvh - 8px));overflow:hidden; }
+.page-popup-content>.node-stack { height:100%; }
+.page-popup-dialog[open] { display:flex;flex-direction:column;height:min(540px,85dvh); }
+.page-popup-dialog .dialog-body { display:flex;flex:1;min-height:0;max-height:none;overflow:hidden; }
+.page-popup-dialog .dialog-body>.node-stack { flex:1;min-height:0; }
+@media(max-width:700px){.page-popup-dialog[open]{height:100dvh;max-height:100dvh;}}
 .popup-accent,.popup-accent:hover,.popup-accent[aria-expanded=true] { background:var(--ink-block);color:var(--on-ink); }
 
 /* REQ-WEB-017: desktop conversation density and message surfaces. */

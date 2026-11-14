@@ -41,6 +41,8 @@ export function renderChat(node,context,hooks) {
   const title=el('h3',node.text??'消息'),subtitle=el('p','选择左侧会话开始聊天');
   const headingLine=el('div',undefined,'chat-heading-line'),headingActions=el('div',undefined,'chat-heading-actions');
   for(const spec of node.headerActions??[]) {
+    const popup=hooks.headerWidgets?.get(spec);
+    if(popup){popup.classList.add('chat-heading-action');headingActions.append(popup);continue;}
     const action=typeof spec==='string'?{action:spec,title:spec}:spec??{};
     if(!action.action)continue;
     const control=button(action.title||action.action,()=>hooks.action(action.action,{}, {}, acceptedSelection));

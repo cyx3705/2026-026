@@ -89,6 +89,9 @@ public sealed class PageNode
 
     public IReadOnlyList<PageNode>? Children { get; init; }
 
+    /// <summary>popup：可选完整组件树，与面板 rows 二选一。</summary>
+    public PageNode? Content { get; init; }
+
     public IReadOnlyList<PageColumn>? Columns { get; init; }
 
     /// <summary>
@@ -164,6 +167,8 @@ public sealed class PageNode
 /// <summary>聊天时间线标题栏动作；按钮文字由页面声明，执行仍走统一动作台账。</summary>
 public sealed class PageHeaderAction
 {
+    /// <summary>可选标题栏弹出层，与 Action 二选一。</summary>
+    public PageNode? Popup { get; init; }
     public string? Action { get; init; }
 
     public string Title { get; init; } = "";

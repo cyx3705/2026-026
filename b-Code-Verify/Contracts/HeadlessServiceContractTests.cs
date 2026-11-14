@@ -45,7 +45,7 @@ public sealed class HeadlessServiceContractTests
         Assert.Empty(missing);
     }
 
-    /// <summary>转给网页的与模块自持的不重叠；合起来是原先界面登记的 66 条（去掉两条窗口指令）加 2.1.1 的 hostedactions。</summary>
+    /// <summary>转给网页的与模块自持的不重叠；原有 67 条加 REQ-WEB-053 的 popup。</summary>
     [Fact]
     public void ForwardedAndModuleOwnedCommandsPartitionTheDomain()
     {
@@ -61,7 +61,8 @@ public sealed class HeadlessServiceContractTests
         Assert.Empty(names.Intersect(ModuleOwned, StringComparer.OrdinalIgnoreCase));
         Assert.DoesNotContain("aurora.app.window", names);
         Assert.DoesNotContain("aurora.ui.autohide", names);
-        Assert.Equal(67, names.Count + ModuleOwned.Length);
+        Assert.Contains("aurora.ui.popup", names);
+        Assert.Equal(68, names.Count + ModuleOwned.Length);
     }
 
     /// <summary>
