@@ -283,6 +283,10 @@ nav{overflow:auto;min-height:80px;flex:1}nav button{width:100%;text-align:left;m
 .chat-message.out .chat-bubble { background:var(--line); }
 .chat-view .chat-bubble p { margin:0; }
 .chat-text { white-space:pre-wrap;overflow-wrap:anywhere;user-select:text; }
+.chat-text-glossed { line-height:1.45; }
+.chat-word { display:inline-flex;flex-direction:column;align-items:center;vertical-align:top;margin-bottom:8px;padding:1px 2px;border-radius:var(--radius-inner); }
+.chat-word-en { font-size:inherit;line-height:1.45; }
+.chat-word-zh { font-size:.75em;line-height:1.3;color:var(--text-2);max-width:5.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 .chat-view .chat-bubble.has-images { padding:0;overflow:hidden; }
 .chat-bubble.has-images .chat-text,.chat-attachment { padding:9px 12px; }
 .chat-image { display:block;max-width:min(360px,100%);min-height:100px;padding:0;margin:0;border-radius:var(--radius-inner);overflow:hidden;white-space:normal; }

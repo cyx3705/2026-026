@@ -4,6 +4,8 @@ import {bindSnapshot} from './data-view.js';
 import {attachments,imageBytes,rasterBlob} from './chat-model.js';
 import {selectionRow} from './selection.js';
 
+const glossWord=/[A-Za-z]+(?:['’][A-Za-z]+)*/g;
+
 export function renderConversations(node,context,hooks) {
   const box=el('section',undefined,'conversation-list');box.setAttribute('aria-label','会话列表');
   const list=el('div'),notice=el('p','暂时没有会话','chat-empty');box.append(list,notice);
@@ -89,7 +91,7 @@ export function renderChat(node,context,hooks) {
     const item=el('article',undefined,`chat-message ${row.direction==='out'?'out':'in'}`),bubble=el('div',undefined,'chat-bubble');
     let images=[];try{images=attachments(row);}catch(error){bubble.append(el('p',error.message,'notice'));}
     if(images.length)bubble.classList.add('has-images');
-    if(row.text)bubble.append(el('p',row.text,'chat-text'));
+    if(row.text)bubble.append(richText(row));
     for(const image of images){
       const view=el('button',image.path?'正在加载图片…':'原件不可用','chat-image');view.type='button';view.setAttribute('aria-label',image.name);view.title=image.name;
       view.image=image;view.selection=selection;
@@ -100,6 +102,30 @@ export function renderChat(node,context,hooks) {
     if(row.attachment_summary)bubble.append(el('p',row.attachment_summary,'chat-attachment'));
     if(row.media_hint)bubble.append(el('p',row.media_hint,'chat-attachment'));
     item.append(el('small',`${row.who??''} ${row.time??''}`),bubble);return item;
+  }
+  function richText(row){
+    const text=String(row.text??''),entries=glossEntries(row.words);
+    if(!entries.length)return el('p',text,'chat-text');
+    const byStart=new Map(entries.map(entry=>[entry.start,entry])),body=el('p',undefined,'chat-text chat-text-glossed');
+    let last=0;glossWord.lastIndex=0;
+    for(const match of text.matchAll(glossWord)){
+      const start=match.index??0,end=start+match[0].length;
+      if(start>last)body.append(document.createTextNode(text.slice(last,start)));
+      const entry=byStart.get(start);
+      body.append(entry?.gloss?glossWordElement(match[0],entry):document.createTextNode(match[0]));
+      last=end;
+    }
+    if(last<text.length)body.append(document.createTextNode(text.slice(last)));
+    return body;
+  }
+  function glossEntries(value){
+    if(Array.isArray(value))return value.filter(entry=>entry&&Number.isInteger(entry.start)&&typeof entry.gloss==='string');
+    if(typeof value!=='string'||!value.trim())return [];
+    try { const parsed=JSON.parse(value);return Array.isArray(parsed)?glossEntries(parsed):[]; } catch { return []; }
+  }
+  function glossWordElement(word,entry){
+    const wrapper=el('span',undefined,'chat-word'),english=el('span',word,'chat-word-en'),chinese=el('span',entry.gloss,'chat-word-zh');
+    wrapper.title=entry.gloss;wrapper.append(english,chinese);return wrapper;
   }
   async function loadBlob(view,size,signal){
     const source=node.imageSource;
