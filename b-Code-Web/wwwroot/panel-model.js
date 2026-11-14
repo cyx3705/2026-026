@@ -50,6 +50,8 @@ export function validatePanel(node) {
       }
       if (spec.minWidth !== undefined && (!Number.isFinite(spec.minWidth) || spec.minWidth<=0)) throw new Error('minWidth 必须为正数');
       if (kind === 'textbox' && !['input','select'].includes((spec.mode ?? 'input').toLowerCase())) throw new Error('文本框 mode 无效');
+      if (spec.enterAction !== undefined && (kind !== 'textbox' || (spec.mode ?? 'input').toLowerCase() !== 'input'
+        || typeof spec.enterAction !== 'string' || !spec.enterAction.trim())) throw new Error('enterAction 必须是 input 文本框上的非空动作 id');
       if (spec.options && spec.optionsSource) throw new Error('options 与 optionsSource 不能同时声明');
       if (spec.options && (!Array.isArray(spec.options) || spec.options.some(v => typeof v !== 'string'))) throw new Error('options 必须是字符串数组');
       if (spec.optionsSource && !spec.optionsSource.command) throw new Error('候选源缺少 command');

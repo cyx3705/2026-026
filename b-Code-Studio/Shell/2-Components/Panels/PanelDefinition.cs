@@ -172,8 +172,11 @@ public sealed class PanelWidget
     /// <summary>textbox 专用：input（缺省）或 select。</summary>
     public string? Mode { get; set; }
 
-    /// <summary>REQ-UI-146：多行自由输入；回车换行，不触发提交或失焦发送。</summary>
+    /// <summary>REQ-UI-146：多行自由输入；默认回车换行，不触发提交或失焦发送。</summary>
     public bool Multiline { get; set; }
+
+    /// <summary>REQ-WEB-051：input 文本框的回车动作；Shift+Enter 换行，组词、空白与长按不提交，失焦不触发。</summary>
+    public string? EnterAction { get; set; }
 
     /// <summary>textbox 且 mode=select 时的候选项。与 <see cref="OptionsSource"/> 二选一。</summary>
     public List<string>? Options { get; set; }
@@ -351,6 +354,11 @@ public static class PanelDefinitionValidator
         if (kind != PanelWidgetKind.Choices && (widget.Keyboard || widget.KeyboardTarget != null))
             return PanelDefinitionParse.Fail(
                 $"面板 {definition.Id} 的 {widget.Kind} 不支持 keyboard / keyboardTarget；键盘选词只属于选项条");
+
+        if (widget.EnterAction != null && (kind != PanelWidgetKind.TextBox
+            || widget.ResolvedMode != PanelTextBoxMode.Input || string.IsNullOrWhiteSpace(widget.EnterAction)))
+            return PanelDefinitionParse.Fail(
+                $"面板 {definition.Id} 的 enterAction 必须是 input 文本框上的非空动作 id");
 
         // 最窄宽度是像素，负数与 0 都排不出东西来；这类值写错的症状是「那一格没了」。
         if (widget.MinWidth is { } min && (double.IsNaN(min) || min <= 0))

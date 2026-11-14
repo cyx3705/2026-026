@@ -4,6 +4,60 @@ import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const base=process.env.AURORA_WEB_URL || 'http://127.0.0.1:5280';
 
+test('REQ-WEB-051: Enter sends and clears multiline text; Shift+Enter and IME confirmation preserve the draft',async()=>{
+  const browser=await chromium.launch({channel:process.env.AURORA_BROWSER_CHANNEL||'msedge',headless:true});
+  try {
+    const page=await browser.newPage(),calls=[],errors=[];let fail=false,release;
+    page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
+    await page.route('**/api/command',async route=>{
+      const text=route.request().postDataJSON().text;let data=[];
+      if(text==='vulcan.command.list')data=[{commandName:'demo.ui.describe'},{commandName:'demo.ui.actions'}];
+      else if(text==='demo.ui.actions')data={schemaVersion:1,owner:'HistoryDemo',actions:[
+        {id:'send',command:'demo.send',args:{text:'{draft}'},clearOnSuccess:['draft']}
+      ]};
+      else if(text==='demo.ui.describe')data={schemaVersion:1,owner:'HistoryDemo',pages:[{
+        id:'chat',title:'聊天测试',scene:'HistoryDemo',placement:{side:'center'},content:{type:'panel',id:'chat-input',rows:[{widgets:[
+          {kind:'textbox',id:'draft',label:'正文',multiline:true,enterAction:'send'},
+          {kind:'button',action:'send',text:'发送'}
+        ]}]}
+      }]};
+      else if(text.startsWith('demo.send')){
+        calls.push(text);await new Promise(done=>release=done);
+        await route.fulfill({json:{success:!fail,message:fail?'发送失败':'已发送'}});return;
+      }
+      await route.fulfill({json:{success:true,data}});
+    });
+    await page.goto(base);const draft=page.getByRole('textbox',{name:'正文',exact:true});await draft.waitFor();
+    await draft.fill('first');await draft.press('End');await draft.press('Shift+Enter');await draft.type('second');
+    assert.equal(await draft.inputValue(),'first\nsecond');assert.equal(calls.length,0);
+    await page.getByRole('button',{name:'发送',exact:true}).focus();assert.equal(calls.length,0);
+    await draft.dispatchEvent('compositionstart');
+    await draft.dispatchEvent('keydown',{key:'Enter',isComposing:true});
+    assert.equal(calls.length,0,'isComposing');
+    await draft.dispatchEvent('keydown',{key:'Enter'});
+    assert.equal(calls.length,0,'composition lifecycle');
+    await draft.dispatchEvent('compositionend');
+    await draft.evaluate(input=>input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:229,bubbles:true,cancelable:true})));
+    assert.equal(calls.length,0,'IME keyCode 229');
+    await draft.dispatchEvent('keydown',{key:'Enter',repeat:true});
+    assert.equal(calls.length,0,'repeat');
+    for(const modifier of ['altKey','ctrlKey','metaKey'])await draft.dispatchEvent('keydown',{key:'Enter',[modifier]:true});
+    assert.equal(calls.length,0);
+    await draft.fill('Hello');await draft.press('Enter');
+    await page.waitForFunction(()=>document.querySelector('textarea').disabled);
+    assert.equal(calls.length,1);assert.equal(calls[0],'demo.send text="Hello"');
+    await draft.dispatchEvent('keydown',{key:'Enter'});assert.equal(calls.length,1);
+    release();await page.waitForFunction(()=>!document.querySelector('textarea').disabled);
+    assert.equal(await draft.inputValue(),'');
+    await draft.fill('  ');await draft.press('Enter');assert.equal(await draft.inputValue(),'  ');assert.equal(calls.length,1);
+    fail=true;await draft.fill('retry me');await draft.press('Enter');
+    await page.waitForFunction(()=>document.querySelector('textarea').disabled);release();
+    await page.waitForFunction(()=>!document.querySelector('textarea').disabled);
+    assert.equal(await draft.inputValue(),'retry me');assert.equal(calls.length,2);
+    assert.deepEqual(errors,[]);
+  }finally{await browser.close();}
+});
+
 // REQ-WEB-047: DPR alone does not reduce CSS space. Exercise it independently from logical widths,
 // then move the same live component between documents while a submission is still pending.
 test('REQ-WEB-047: whole actions wrap across pixel ratios, fonts, titles and document moves',async()=>{

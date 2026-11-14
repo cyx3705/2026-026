@@ -217,7 +217,9 @@ export function renderPanel(node, page, hooks) {
         if(last!==next) { last=next; set(next); } };
       scope.followers.push(sync); sync();
     }
-    let selecting=false, committed;
+    let selecting=false, composing=false, committed;
+    input.addEventListener('compositionstart',() => { composing=true; });
+    input.addEventListener('compositionend',() => { composing=false; });
     const commit=async () => {
       if(selecting || !spec.commitAction || spec.multiline || !active()) return;
       const value=input.value;
@@ -225,6 +227,15 @@ export function renderPanel(node, page, hooks) {
       if(await run(spec.commitAction,{value},activity) && kind==='sourcepicker')committed=value;
     };
     input.onkeydown=e => {
+      // REQ-WEB-051: use the same action pipeline as the send button, including
+      // clearOnSuccess. IME confirmation and Shift+Enter keep their native behavior.
+      if(e.isComposing || composing || e.keyCode===229)return;
+      if(e.key==='Enter' && spec.enterAction) {
+        if(e.shiftKey || e.ctrlKey || e.altKey || e.metaKey)return;
+        e.preventDefault();
+        if(!e.repeat && input.value.trim())void run(spec.enterAction,{value:input.value},activity);
+        return;
+      }
       const keyboard=spec.multiline ? scope.keyboardChoices : null;
       const targetMatches=keyboard && (!keyboard.targetId || keyboard.targetId===spec.id);
       if(targetMatches && !e.isComposing) {
