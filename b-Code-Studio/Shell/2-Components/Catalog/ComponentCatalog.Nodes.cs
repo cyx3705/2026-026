@@ -13,6 +13,19 @@ public static partial class ComponentCatalog
     [
         new()
         {
+            Name = "barChart", Layer = ComponentLayer.Node, Model = typeof(PageNode),
+            Summary = "分组柱状图，跟随主题并占用剩余空间；横轴随数据量滚动",
+            Fields = [NodeType, NodeId,
+                new("text", "string", "图表标题"),
+                new("columns", "column[]", "第一列为分类标签，其余列为非负数值系列；key 取字段，title 为图例"),
+                new("dataSource", "object", "只读完整行集，与 table 相同行字典数组"),
+                new("dataSource.command", "string", "取数指令") { Required = true },
+                new("dataSource.args", "map<string,string>", "固定参数与选择通道引用")],
+            Example = """{ "type":"barChart", "columns":[{"key":"date","title":"日期"},{"key":"views","title":"访问量"}], "dataSource":{"command":"demo.rows"} }""",
+            Rules = ["保留源行序；空数据明确提示；全零数据保留零基线", "拒绝缺失、负数和非有限数值；失败清空图表并提示", "使用主题令牌；不轮询，通过页面刷新重新取数"],
+        },
+        new()
+        {
             Name = "conversationList", Layer = ComponentLayer.Node, Model = typeof(PageNode),
             Summary = "会话卡片列表：头像首字、标题、最近消息、来源、时间与未读徽标；按 id 保留选中",
             Fields = [NodeType, NodeId,

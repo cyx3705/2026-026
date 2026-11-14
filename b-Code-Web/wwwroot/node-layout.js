@@ -3,7 +3,7 @@ import {el} from './dom.js';
 // REQ-WEB-029: use the same Auto/Star decision as PageRenderer.ScrollsInside.
 export function scrollsInside(node) {
   const type=node?.type?.toLowerCase();
-  return ['table','swimlane','conversationlist','chattimeline'].includes(type)
+  return ['barchart','table','swimlane','conversationlist','chattimeline'].includes(type)
     || ['stack','grid','switch'].includes(type)&&(node.children??[]).some(scrollsInside);
 }
 export function renderText(node) {

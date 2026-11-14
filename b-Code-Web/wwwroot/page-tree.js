@@ -1,5 +1,5 @@
 const containers=new Set(['stack','grid','switch']);
-const supported=new Set(['text','panel','popup','table','conversationlist','chattimeline','swimlane',...containers]);
+const supported=new Set(['text','panel','popup','barchart','table','conversationlist','chattimeline','swimlane',...containers]);
 const retired=new Map([['button','按钮'],['input','输入框'],['select','下拉框']]);
 const record=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 export const nodeKind=node=>typeof node?.type==='string'?node.type.toLowerCase():'';

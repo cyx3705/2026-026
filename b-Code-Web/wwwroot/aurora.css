@@ -381,3 +381,15 @@ nav{overflow:auto;min-height:80px;flex:1}nav button{width:100%;text-align:left;m
 .shell-resize-nw{top:0;left:0;cursor:nwse-resize}.shell-resize-se{bottom:0;right:0;cursor:nwse-resize}
 
 b,strong{font-weight:var(--font-weight-heading)}
+/* Generic chart uses the same canvas and theme tokens as tables. */
+.bar-chart{height:100%;min-height:0;display:flex;flex-direction:column;color:var(--ink);background:var(--canvas)}
+.bar-chart-heading{font-weight:600}
+.bar-chart .node-caption{margin:4px 0 8px}
+.bar-chart-scroll{flex:1;min-height:0;overflow:auto;padding-top:22px}
+.bar-chart-plot{height:100%;min-height:100px;display:flex;gap:12px;padding:0 12px}
+.bar-chart-group{flex:1;min-width:48px;display:flex;flex-direction:column;min-height:0}
+.bar-chart-bars{flex:1;min-height:0;display:flex;align-items:flex-end;gap:5px;border-bottom:1px solid var(--line)}
+.bar-chart-bar{position:relative;flex:1;background:var(--ink-block)}
+.bar-chart-bar[data-series="1"]{background:var(--oh-color-accent)}
+.bar-chart-value{position:absolute;bottom:100%;width:100%;text-align:center;font-size:.75em}
+.bar-chart-label{font-size:.7em;white-space:nowrap;text-align:center;padding-top:6px}

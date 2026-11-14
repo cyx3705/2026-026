@@ -1,3 +1,4 @@
+import {renderBarChart} from './bar-chart.js';
 import {connectFrontendLink} from './frontend-link.js';
 import {adoptTitleRow,addResizeEdges} from './shell-chrome.js';
 import {payload, commandText, bindArgs, rowsOf,parseCommand,resolveAction} from './protocol.js';
