@@ -251,6 +251,12 @@ public sealed class PanelWidget
     /// <summary>choices 专用：右键某一项时弹出的菜单（REQ-UI-158）。</summary>
     public List<PanelMenuItem>? Menu { get; set; }
 
+    /// <summary>choices 专用：允许绑定的多行输入框用 Shift+W/S 移动、Shift+Space/Tab 确认。</summary>
+    public bool Keyboard { get; set; }
+
+    /// <summary>choices 专用：键盘快捷键绑定的输入框 id；省略时由面板自行选择。</summary>
+    public string? KeyboardTarget { get; set; }
+
     /// <summary>解析后的种类；无法识别时为 null。</summary>
     public PanelWidgetKind? ResolvedKind => (Kind ?? "").ToLowerInvariant() switch
     {
@@ -342,6 +348,10 @@ public static class PanelDefinitionValidator
             return PanelDefinitionParse.Fail(
                 $"面板 {definition.Id} 的 {widget.Kind} 不支持 menu；右键菜单只属于选项条");
 
+        if (kind != PanelWidgetKind.Choices && (widget.Keyboard || widget.KeyboardTarget != null))
+            return PanelDefinitionParse.Fail(
+                $"面板 {definition.Id} 的 {widget.Kind} 不支持 keyboard / keyboardTarget；键盘选词只属于选项条");
+
         // 最窄宽度是像素，负数与 0 都排不出东西来；这类值写错的症状是「那一格没了」。
         if (widget.MinWidth is { } min && (double.IsNaN(min) || min <= 0))
             return PanelDefinitionParse.Fail(
@@ -432,7 +442,10 @@ public static class PanelDefinitionValidator
                 if (widget.Follows != null || widget.EnabledWhen != null || widget.SelectCommand != null
                     || widget.Action != null || widget.Mode != null || widget.Multiline)
                     return PanelDefinitionParse.Fail(
-                        $"面板 {definition.Id} 的选项条 {widget.Id} 只支持 label / options / optionsSource / value / channel / commitAction / menu");
+                        $"面板 {definition.Id} 的选项条 {widget.Id} 只支持 label / options / optionsSource / value / channel / commitAction / menu / keyboard / keyboardTarget");
+                if (widget.KeyboardTarget is { Length: > 0 } target && !widget.Keyboard)
+                    return PanelDefinitionParse.Fail(
+                        $"面板 {definition.Id} 的选项条 {widget.Id} 写了 keyboardTarget 但未启用 keyboard: {target}");
                 if (widget.Channel is { } choiceChannel
                     && (string.IsNullOrWhiteSpace(choiceChannel) || choiceChannel.Contains(' ')))
                     return PanelDefinitionParse.Fail(

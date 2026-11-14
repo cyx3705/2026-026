@@ -134,6 +134,22 @@ export function renderPanel(node, page, hooks) {
         }));
         scheduleLayout();
       }
+      if(kind==='choices' && spec.keyboard) {
+        scope.keyboardChoices={
+          targetId:spec.keyboardTarget,
+          move(delta) {
+            if(!options.length || pending.has(activity))return false;
+            const index=options.findIndex(option=>option.value===value);
+            set(options[(Math.max(0,index)+delta+options.length)%options.length].value,false);
+            return true;
+          },
+          accept() {
+            if(!options.length || !value || !spec.commitAction || pending.has(activity))return false;
+            void run(spec.commitAction,{value},activity);
+            return true;
+          },
+        };
+      }
       register(spec,input,set,() => value,next=>set(next,false,true));paint();
       if(kind!=='choices') {
         const move=delta => { if(options.length) { const index=options.findIndex(o=>o.value===value); set(options[(Math.max(0,index)+delta+options.length)%options.length].value,true); } };
@@ -208,7 +224,23 @@ export function renderPanel(node, page, hooks) {
       if(kind==='sourcepicker' && (!value.trim() || value===committed))return;
       if(await run(spec.commitAction,{value},activity) && kind==='sourcepicker')committed=value;
     };
-    input.onkeydown=e => { if(e.key==='Enter' && !e.isComposing && !spec.multiline) { e.preventDefault(); void commit(); } };
+    input.onkeydown=e => {
+      const keyboard=spec.multiline ? scope.keyboardChoices : null;
+      const targetMatches=keyboard && (!keyboard.targetId || keyboard.targetId===spec.id);
+      if(targetMatches && !e.isComposing) {
+        const key=String(e.key||'').toLowerCase();
+        if(e.shiftKey && (key==='w' || key==='arrowleft')) {
+          if(keyboard.move(-1)){e.preventDefault();return;}
+        }
+        if(e.shiftKey && (key==='s' || key==='arrowright')) {
+          if(keyboard.move(1)){e.preventDefault();return;}
+        }
+        if((e.shiftKey && e.key===' ') || (e.key==='Tab' && !e.shiftKey)) {
+          if(keyboard.accept()){e.preventDefault();return;}
+        }
+      }
+      if(e.key==='Enter' && !e.isComposing && !spec.multiline) { e.preventDefault(); void commit(); }
+    };
     input.onblur=() => void commit();
     if(kind==='sourcepicker') {
       input.title='双击选择文件或目录，也可以直接输入路径';
