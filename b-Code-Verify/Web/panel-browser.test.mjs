@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const base=process.env.AURORA_WEB_URL || 'http://127.0.0.1:5280';
 
-test('REQ-WEB-051: Enter sends and clears multiline text; Shift+Enter and IME confirmation preserve the draft',async()=>{
+test('REQ-WEB-051: Enter and button sends restore typing focus; newline, IME and user focus changes remain safe',async()=>{
   const browser=await chromium.launch({channel:process.env.AURORA_BROWSER_CHANNEL||'msedge',headless:true});
   try {
     const page=await browser.newPage(),calls=[],errors=[];let fail=false,release;
@@ -18,7 +18,8 @@ test('REQ-WEB-051: Enter sends and clears multiline text; Shift+Enter and IME co
       else if(text==='demo.ui.describe')data={schemaVersion:1,owner:'HistoryDemo',pages:[{
         id:'chat',title:'聊天测试',scene:'HistoryDemo',placement:{side:'center'},content:{type:'panel',id:'chat-input',rows:[{widgets:[
           {kind:'textbox',id:'draft',label:'正文',multiline:true,enterAction:'send'},
-          {kind:'button',action:'send',text:'发送'}
+          {kind:'button',action:'send',text:'发送'},
+          {kind:'textbox',id:'search',label:'其他输入'}
         ]}]}
       }]};
       else if(text.startsWith('demo.send')){
@@ -49,11 +50,25 @@ test('REQ-WEB-051: Enter sends and clears multiline text; Shift+Enter and IME co
     await draft.dispatchEvent('keydown',{key:'Enter'});assert.equal(calls.length,1);
     release();await page.waitForFunction(()=>!document.querySelector('textarea').disabled);
     assert.equal(await draft.inputValue(),'');
-    await draft.fill('  ');await draft.press('Enter');assert.equal(await draft.inputValue(),'  ');assert.equal(calls.length,1);
+    assert.equal(await draft.evaluate(input=>input.ownerDocument.activeElement===input),true,'Enter must restore editor focus');
+    await page.keyboard.type('Next message');assert.equal(await draft.inputValue(),'Next message');
+    const send=page.getByRole('button',{name:'发送',exact:true});await send.click();
+    await page.waitForFunction(()=>document.querySelector('.panel-action').disabled);release();
+    await page.waitForFunction(()=>!document.querySelector('.panel-action').disabled);
+    assert.equal(await draft.evaluate(input=>input.ownerDocument.activeElement===input),true,'Send button must return focus to editor');
+    await page.keyboard.type('  ');await page.keyboard.press('Enter');assert.equal(await draft.inputValue(),'  ');assert.equal(calls.length,2);
     fail=true;await draft.fill('retry me');await draft.press('Enter');
     await page.waitForFunction(()=>document.querySelector('textarea').disabled);release();
     await page.waitForFunction(()=>!document.querySelector('textarea').disabled);
-    assert.equal(await draft.inputValue(),'retry me');assert.equal(calls.length,2);
+    assert.equal(await draft.inputValue(),'retry me');assert.equal(calls.length,3);
+    assert.equal(await draft.evaluate(input=>input.ownerDocument.activeElement===input),true,'Failed send must allow immediate correction');
+    await page.keyboard.type('!');assert.equal(await draft.inputValue(),'retry me!');
+    fail=false;await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.querySelector('textarea').disabled);
+    const other=page.getByRole('textbox',{name:'其他输入',exact:true});await other.focus();release();
+    await page.waitForFunction(()=>!document.querySelector('textarea').disabled);
+    assert.equal(await other.evaluate(input=>input.ownerDocument.activeElement===input),true,'Do not steal focus after the user moves elsewhere');
+    await page.keyboard.type('Search');assert.equal(await other.inputValue(),'Search');
     assert.deepEqual(errors,[]);
   }finally{await browser.close();}
 });

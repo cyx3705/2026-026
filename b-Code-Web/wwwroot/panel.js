@@ -19,10 +19,27 @@ export function renderPanel(node, page, hooks) {
     scope.bindingRevision++;for(const {bind}of affected)bind();scheduleLayout();return true;
   };
   function publish(spec,value) { if (spec.channel) hooks.publish(spec.channel,{value:String(value)},spec); }
+  // An enterAction identifies the editor shared by keyboard and button sends.
+  // Disabling the initiating control blurs it; resume typing only if the user
+  // has not moved to another control or page while the request was pending.
+  function editorFocus(id,trigger) {
+    const spec=(node.rows??[]).flatMap(row=>row.widgets??[]).find(widget=>widget.enterAction?.toLowerCase()===id?.toLowerCase());
+    const input=spec&&scope.inputs.get(spec.id),doc=section.ownerDocument;
+    if(!input || ![input,trigger].includes(doc.activeElement))return ()=>{};
+    let moved=false;
+    const track=event=>{if(![input,trigger].some(control=>control?.contains(event.target)))moved=true;};
+    doc.addEventListener('focusin',track,true);doc.addEventListener('pointerdown',track,true);
+    return ()=>{
+      doc.removeEventListener('focusin',track,true);doc.removeEventListener('pointerdown',track,true);
+      if(!moved && active() && input.ownerDocument===doc && doc.hasFocus() && isVisible(input)
+        && [doc.body,input,trigger].includes(doc.activeElement))input.focus({preventScroll:true});
+    };
+  }
   // Keep activity with the binding, even when a missing action replaces its DOM control.
   async function run(id, additions={}, activity) {
     const key=activity ?? id;
     if (!active() || pending.has(key)) return false;
+    const restoreFocus=editorFocus(id,activity?.element);
     pending.add(key); failures.get(key)?.remove(); failures.delete(key); updateBusy(activity?.element,true);
     try { await hooks.action(id,scope,additions); return true; }
     catch(error) {
@@ -33,7 +50,7 @@ export function renderPanel(node, page, hooks) {
       }
       return false;
     }
-    finally { pending.delete(key); updateBusy(activity?.element,false); }
+    finally { pending.delete(key); updateBusy(activity?.element,false); restoreFocus(); }
   }
   function updateBusy(control,busy) {
     if (!control) return;
