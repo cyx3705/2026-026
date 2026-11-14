@@ -255,6 +255,7 @@ async function render(node, context) {
     invoke,report:pageReport(context),selection:()=>state.selection,
     action:(id,row)=>action(id,context,row)
   });
+  if (type === 'barchart') return renderBarChart(node,context,{invoke,report:pageReport(context),selection:()=>state.selection});
   if (type === 'table') return renderTable(node, context, {
     invoke, report:pageReport(context), selection:() => state.selection,
     active:() => context.generation === state.generation && state.contexts.has(context),
