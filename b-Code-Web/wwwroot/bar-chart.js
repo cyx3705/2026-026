@@ -23,6 +23,9 @@ export function renderBarChart(node,context,hooks) {
     onError:error=>{caption.textContent=error.message;hooks.report?.(error);},
     onData:({items,max,series})=>{
       clear();caption.textContent=items.length?`${series.map(c=>c.title??c.key).join(' / ')} · 纵轴 0–${max}`:'暂无数据';
+      if(items.length){
+        caption.replaceChildren(...series.map((c,i)=>{const label=el('span',c.title??c.key,'bar-chart-legend');label.dataset.series=String(i%2);return label;}),el('span',` · 纵轴 0–${max}`));
+      }
       const plot=el('div',undefined,'bar-chart-plot');
       plot.style.minWidth=`${items.length*64}px`;
       for(const row of items){

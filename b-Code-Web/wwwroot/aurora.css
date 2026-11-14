@@ -393,3 +393,7 @@ b,strong{font-weight:var(--font-weight-heading)}
 .bar-chart-bar[data-series="1"]{background:var(--oh-color-accent)}
 .bar-chart-value{position:absolute;bottom:100%;width:100%;text-align:center;font-size:.75em}
 .bar-chart-label{font-size:.7em;white-space:nowrap;text-align:center;padding-top:6px}
+
+.bar-chart-legend{display:inline-flex;align-items:center;gap:5px;margin-right:12px}
+.bar-chart-legend::before{content:"";width:10px;height:10px;background:var(--ink-block)}
+.bar-chart-legend[data-series="1"]::before{background:var(--oh-color-accent)}
