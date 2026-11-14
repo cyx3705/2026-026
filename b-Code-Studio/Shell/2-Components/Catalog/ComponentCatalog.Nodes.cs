@@ -22,7 +22,7 @@ public static partial class ComponentCatalog
                 new("dataSource.command", "string", "取数指令") { Required = true },
                 new("dataSource.args", "map<string,string>", "固定参数与选择通道引用")],
             Example = """{ "type":"barChart", "columns":[{"key":"date","title":"日期"},{"key":"views","title":"访问量"}], "dataSource":{"command":"demo.rows"} }""",
-            Rules = ["保留源行序；空数据明确提示；全零数据保留零基线", "拒绝缺失、负数和非有限数值；失败清空图表并提示", "使用主题令牌；不轮询，通过页面刷新重新取数"],
+            Rules = ["保留源行序；空数据明确提示；全零数据保留零基线", "拒绝缺失、负数和非有限数值；失败清空图表并提示", "使用主题令牌，透明底色沿用所在页面背景；不轮询，通过页面刷新重新取数"],
         },
         new()
         {
