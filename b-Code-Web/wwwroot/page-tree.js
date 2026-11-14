@@ -15,7 +15,11 @@ export function validateNodeTree(node,path='content',depth=0) {
     if(!Array.isArray(value))throw new Error(`${path}.${name} 必须是数组`);
     value.forEach((item,index)=>visit(item,`${path}.${name}[${index}]`));
   };
-  for(const name of ['type','id','text','style','orientation','gap','channel','readAction','source','case','trigger'])string(node[name],name);
+  for(const name of ['type','id','text','style','orientation','gap','channel','readAction','source','case','trigger','wordAction'])string(node[name],name);
+  array(node.headerActions,'headerActions',(item,location)=>{
+    if(!record(item))throw new Error(`${location} 必须是对象`);
+    for(const name of ['action','title','style'])string(item[name],`${location}.${name}`);
+  });
   if(node.fill!=null&&typeof node.fill!=='boolean')throw new Error(`${path}.fill 必须是布尔值`);
   for(const name of ['dataSource','imageSource'])if(node[name]!=null){
     const source=node[name];if(!record(source))throw new Error(`${path}.${name} 必须是对象`);

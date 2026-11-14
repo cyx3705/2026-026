@@ -120,6 +120,12 @@ public sealed class PageNode
     /// <summary>chatTimeline：只读图片源，返回 {base64}；参数支持 {image.path} 与选择通道。</summary>
     public PageDataSource? ImageSource { get; init; }
 
+    /// <summary>chatTimeline：逐词结构中单词的点击动作；动作参数可引用 {word}、{lemma} 等词字段。</summary>
+    public string? WordAction { get; init; }
+
+    /// <summary>chatTimeline：标题栏右侧的动作按钮。</summary>
+    public IReadOnlyList<PageHeaderAction>? HeaderActions { get; init; }
+
     /// <summary>
     /// switch：按哪个值决定显示哪一支；chatTimeline：会话标题引用。
     /// 写法 <c>{selection.&lt;通道&gt;.&lt;列&gt;}</c>
@@ -153,6 +159,17 @@ public sealed class PageNode
 
     /// <summary>表格数据源；组件按需回调模块取数，数据不内联进描述。</summary>
     public PageDataSource? DataSource { get; init; }
+}
+
+/// <summary>聊天时间线标题栏动作；按钮文字由页面声明，执行仍走统一动作台账。</summary>
+public sealed class PageHeaderAction
+{
+    public string? Action { get; init; }
+
+    public string Title { get; init; } = "";
+
+    /// <summary>语义档位：accent / danger / ghost 等，由 Aurora 决定具体长相。</summary>
+    public string? Style { get; init; }
 }
 
 /// <summary>

@@ -38,7 +38,16 @@ export function renderConversations(node,context,hooks) {
 
 export function renderChat(node,context,hooks) {
   const box=el('section',undefined,'chat-view'),heading=el('header',undefined,'chat-heading');
-  const title=el('h3',node.text??'消息'),subtitle=el('p','选择左侧会话开始聊天');heading.append(title,subtitle);
+  const title=el('h3',node.text??'消息'),subtitle=el('p','选择左侧会话开始聊天');
+  const headingLine=el('div',undefined,'chat-heading-line'),headingActions=el('div',undefined,'chat-heading-actions');
+  for(const spec of node.headerActions??[]) {
+    const action=typeof spec==='string'?{action:spec,title:spec}:spec??{};
+    if(!action.action)continue;
+    const control=button(action.title||action.action,()=>hooks.action(action.action,{}, {}, acceptedSelection));
+    control.className=`chat-heading-action${action.style?' '+String(action.style).toLowerCase():''}`;
+    headingActions.append(control);
+  }
+  headingLine.append(title,headingActions);heading.append(headingLine,subtitle);
   const frame=el('div',undefined,'chat-frame'),viewport=el('div',undefined,'chat-viewport'),messages=el('div'),notice=el('p','选择左侧会话开始聊天','chat-empty');
   viewport.tabIndex=0;viewport.setAttribute('aria-label','消息记录');
   const latest=button('回到最新 ↓',()=>{viewport.scrollTop=viewport.scrollHeight;checkRead();},hooks.report);latest.className='chat-latest';latest.hidden=true;
@@ -91,7 +100,7 @@ export function renderChat(node,context,hooks) {
     const item=el('article',undefined,`chat-message ${row.direction==='out'?'out':'in'}`),bubble=el('div',undefined,'chat-bubble');
     let images=[];try{images=attachments(row);}catch(error){bubble.append(el('p',error.message,'notice'));}
     if(images.length)bubble.classList.add('has-images');
-    if(row.text)bubble.append(richText(row));
+    if(row.text)bubble.append(richText(row,selection));
     for(const image of images){
       const view=el('button',image.path?'正在加载图片…':'原件不可用','chat-image');view.type='button';view.setAttribute('aria-label',image.name);view.title=image.name;
       view.image=image;view.selection=selection;
@@ -103,7 +112,7 @@ export function renderChat(node,context,hooks) {
     if(row.media_hint)bubble.append(el('p',row.media_hint,'chat-attachment'));
     item.append(el('small',`${row.who??''} ${row.time??''}`),bubble);return item;
   }
-  function richText(row){
+  function richText(row,selection){
     const text=String(row.text??''),entries=glossEntries(row.words);
     if(!entries.length)return el('p',text,'chat-text');
     const byStart=new Map(entries.map(entry=>[entry.start,entry])),body=el('p',undefined,'chat-text chat-text-glossed');
@@ -112,7 +121,7 @@ export function renderChat(node,context,hooks) {
       const start=match.index??0,end=start+match[0].length;
       if(start>last)body.append(document.createTextNode(text.slice(last,start)));
       const entry=byStart.get(start);
-      body.append(entry?.gloss?glossWordElement(match[0],entry):document.createTextNode(match[0]));
+      body.append(entry?.gloss?glossWordElement(match[0],entry,selection):document.createTextNode(match[0]));
       last=end;
     }
     if(last<text.length)body.append(document.createTextNode(text.slice(last)));
@@ -123,9 +132,20 @@ export function renderChat(node,context,hooks) {
     if(typeof value!=='string'||!value.trim())return [];
     try { const parsed=JSON.parse(value);return Array.isArray(parsed)?glossEntries(parsed):[]; } catch { return []; }
   }
-  function glossWordElement(word,entry){
-    const wrapper=el('span',undefined,'chat-word'),english=el('span',word,'chat-word-en'),chinese=el('span',entry.gloss,'chat-word-zh');
-    wrapper.title=entry.gloss;wrapper.append(english,chinese);return wrapper;
+  function glossWordElement(word,entry,selection){
+    const known=entry.learned===true||entry.state==='skipped_learned';
+    const wrapper=button('',async()=>{
+      if(!node.wordAction||known||wrapper.dataset.running==='true')return;
+      wrapper.dataset.running='true';wrapper.classList.add('learned');
+      try { await hooks.action(node.wordAction,entry,{},selection); }
+      catch(error) { wrapper.classList.toggle('learned',known);hooks.report(error); }
+      finally { delete wrapper.dataset.running; }
+    },hooks.report);
+    wrapper.className=`chat-word${known?' learned':''}`;
+    if(entry.state==='degraded')wrapper.classList.add('degraded');
+    const english=el('span',word,'chat-word-en'),chinese=el('span',entry.gloss,'chat-word-zh');
+    wrapper.title=entry.gloss;wrapper.dataset.word=word;wrapper.dataset.lemma=String(entry.lemma??'');
+    wrapper.setAttribute('aria-label',`${word}，${entry.gloss}${known?'，已知':''}`);wrapper.append(english,chinese);return wrapper;
   }
   async function loadBlob(view,size,signal){
     const source=node.imageSource;
