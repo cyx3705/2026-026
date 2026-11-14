@@ -288,6 +288,10 @@ test('REQ-WEB-010: candidate reloads retain selection, publish fallback and igno
     assert.equal(await page.evaluate(()=>panelRace.selection.selected.value),'a2');
     await page.evaluate(()=>panelRace.set(null)); assert.equal(await option.textContent(),'a2');
     await page.evaluate(()=>panelRace.set('old')); await page.evaluate(()=>panelRace.set('new'));
+    // REQ-WEB-052: backend settings may arrive before the dependent options finish loading.
+    await page.evaluate(()=>panelRace.context.panels[0].inputs.get('dynamic').setValue('new'));
+    assert.equal(await option.textContent(),'new','program writes must survive the old candidate list');
+    assert.equal(await page.evaluate(()=>panelRace.selection.selected.value),'new');
     await page.evaluate(()=>panelRace.deferred.new.resolve([{value:'new'}]));
     await page.waitForFunction(()=>document.querySelector('#candidate-fixture .panel-option').textContent==='new');
     await page.evaluate(()=>panelRace.deferred.old.resolve([{value:'old'}])); assert.equal(await option.textContent(),'new');

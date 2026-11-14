@@ -55,6 +55,7 @@ public static partial class ComponentCatalog
             [
                 "follows 的框会被覆盖；要一个不被覆盖的自由输入框就别写 follows",
                 "程序回写（aurora.ui.panelset、跟随通道回填、候选重取）不触发 commitAction，模块可以放心回写显示态",
+                "动态候选框的 panelset 回写可先于新候选到达：暂留新值与通道，候选成功加载后再按保留/兜底规则核对",
                 "enterAction 与同面板发送按钮共用动作：请求结束后焦点回到输入框，可直接接着打字；用户主动移走焦点或隐藏页面时不抢回",
                 "optionsSource 的候选里自己带一项「全部」之类的兜底：选项框没有清空动作",
                 "重取候选会尽量留住选中项：还在就留着，否则退到 value，再否则第一项；通道还没值时候选保持原样",

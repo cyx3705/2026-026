@@ -63,7 +63,7 @@ export function renderPanel(node, page, hooks) {
   }
   function register(spec,input,set,get=() => input.value,sync=set) {
     if (input.tagName !== 'INPUT' && input.tagName !== 'TEXTAREA') Object.defineProperty(input,'value',{get,set:value => set(String(value))});
-    input.setValue=value => set(String(value)); scope.inputs.set(spec.id,input);
+    input.setValue=value => sync(String(value)); scope.inputs.set(spec.id,input);
     input.syncValue=value=>sync(String(value));
     input.dataset.control=spec.id;
     if(spec.channel)input.dataset.channel=spec.channel;
