@@ -164,6 +164,7 @@ internal static class HostedPageDescriptions
                         "widgets": [
                           { "kind": "button", "action": "modules.reload", "text": "刷新设备以及模块" },
                           { "kind": "button", "action": "modules.refreshdevices", "text": "刷新设备" },
+                          { "kind": "button", "action": "modules.devices", "text": "设备管理" },
                           { "kind": "button", "action": "modules.opendir", "text": "打开发现根" }
                         ]
                       }

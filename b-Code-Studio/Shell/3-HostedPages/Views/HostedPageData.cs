@@ -337,6 +337,13 @@ internal static class HostedPageData
         },
         new ActionDeclaration
         {
+            Id = "modules.devices",
+            Title = "设备管理",
+            Command = "aurora.ui.devices",
+            Summary = "管理节点连接并部署本机模块包",
+        },
+        new ActionDeclaration
+        {
             Id = "modules.opendir",
             Title = "打开发现根",
             // 没有第二步，因此**不包一层**：能直接绑宿主指令的动作就直接绑。

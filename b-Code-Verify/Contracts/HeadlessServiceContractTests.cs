@@ -45,7 +45,7 @@ public sealed class HeadlessServiceContractTests
         Assert.Empty(missing);
     }
 
-    /// <summary>转给网页的与模块自持的不重叠；原有 67 条加 REQ-WEB-053 的 popup。</summary>
+    /// <summary>转给网页的与模块自持的不重叠，包含 REQ-WEB-054 的设备管理入口。</summary>
     [Fact]
     public void ForwardedAndModuleOwnedCommandsPartitionTheDomain()
     {
@@ -62,7 +62,8 @@ public sealed class HeadlessServiceContractTests
         Assert.DoesNotContain("aurora.app.window", names);
         Assert.DoesNotContain("aurora.ui.autohide", names);
         Assert.Contains("aurora.ui.popup", names);
-        Assert.Equal(69, names.Count + ModuleOwned.Length);
+        Assert.Contains("aurora.ui.devices", names);
+        Assert.Equal(70, names.Count + ModuleOwned.Length);
     }
 
     /// <summary>

@@ -62,7 +62,7 @@ test('REQ-WEB-012/025: explicit desktop history recovery replaces stale browser 
     assert.deepEqual(description.pages.map(p=>p.id),['mcp','commanddetail','modules','components']);
     const actions=[
       ['modules.surface','aurora.module.surface',{name:'{module}'}],['modules.reload','aurora.module.reloadall'],['modules.place','aurora.module.place',{name:'{module}'}],
-      ['modules.refreshdevices','aurora.module.refreshdevices'],['modules.opendir','vulcan.module.open'],
+      ['modules.refreshdevices','aurora.module.refreshdevices'],['modules.devices','aurora.ui.devices'],['modules.opendir','vulcan.module.open'],
       ['mcp.detail','aurora.ui.show',{name:'commanddetail'}],['mcp.prefill','aurora.log.prefill',{text:'{name}'}],
       ['mcp.copyexample','aurora.command.copyexample',{name:'{name}'}],['mcp.run','aurora.command.runreadonly',{name:'{name}'}],
       ['detail.prefill','aurora.log.prefill',{text:'{selection.aurora.mcp.command.name}'}],
@@ -73,6 +73,7 @@ test('REQ-WEB-012/025: explicit desktop history recovery replaces stale browser 
       ['preview.row','aurora.preview.echo',{row:'{name}'}],['preview.node','aurora.preview.echo',{node:'{node}'}]
     ].map(([id,command,args=null])=>({id,title:id,command,args}));
     const catalog=[{commandName:'aurora.ui.data'},{commandName:'aurora.log.snapshot'}, {commandName:'demo.safe',readonly:true,example:'demo.safe'}, {commandName:'demo.write',readonly:false}];
+    const devices=[{id:'a',self:true,connected:true,label:'本机'},{id:'b',connected:false,label:'对端'}];
     await page.route('**/api/command',async route=>{
       const text=route.request().postDataJSON().text;calls.push(text);
       let data=[];
@@ -83,7 +84,15 @@ test('REQ-WEB-012/025: explicit desktop history recovery replaces stale browser 
       else if(text.includes('view="commands"'))data=[{name:'demo.safe',domain:'demo',class:'test',method:'safe',readonly:'是',summary:'安全测试'},{name:'demo.write',domain:'demo',method:'write',summary:'写操作'}];
       else if(text.includes('view="commanddetail"'))data=[{key:'指令',value:'demo.safe'}];
       else if(text.includes('view="modules"'))data=[{module:'Demo',version:'1',load:'本机',description:'演示模块'}];
-      else if(text==='vulcan.node.devices')data={devices:[{id:'a',self:true,label:'本机'},{id:'b',label:'对端'}]};
+      else if(text==='vulcan.node.devices')data={devices,installed:['Demo']};
+      else if(text.startsWith('vulcan.node.connection')) {
+        devices[1].enabled=text.includes('on="true"');
+        devices[1].connected=devices[1].enabled;
+      }
+      else if(text.startsWith('vulcan.node.pairssh')) {
+        devices.push({id:'c',label:'Lab',connected:true});
+        data={nodeId:'c'};
+      }
       else if(text==='aurora.preview.rows')data=[{name:'alpha',kind:'模块',state:'已加载',subject:'演示'}];
       else if(text.includes('view="conversation"'))data=[{id:'chat-demo',title:'演示会话',last:'消息摘要'}];
       else if(text.includes('view="message"'))data=[{id:'m1',who:'同事',text:'消息正文',direction:'in'}];
@@ -129,6 +138,27 @@ test('REQ-WEB-012/025: explicit desktop history recovery replaces stale browser 
       page.getByRole('button',{name:'刷新设备以及模块',exact:true}).click()
     ]);
     assert.ok(calls.includes('vulcan.node.devices'));
+    await page.getByRole('button',{name:'设备管理',exact:true}).click();
+    const manager=page.getByRole('dialog',{name:'设备管理'});
+    await manager.getByText('未连接',{exact:true}).waitFor();
+    await manager.getByRole('button',{name:'连接',exact:true}).click();
+    await manager.getByText('对端 已上线',{exact:true}).waitFor();
+    assert.ok(calls.includes('vulcan.node.connection node="b" on="true"'));
+    await manager.getByRole('button',{name:'下线',exact:true}).click();
+    await manager.getByText('已下线',{exact:true}).waitFor();
+    await manager.getByLabel('模块',{exact:true}).selectOption('Demo');
+    await manager.getByLabel('目标节点',{exact:true}).selectOption('b');
+    await manager.getByRole('button',{name:'部署',exact:true}).click();
+    await manager.getByText('Demo 已部署到 对端',{exact:true}).waitFor();
+    assert.ok(calls.includes('vulcan.node.deploy module="Demo" target="b"'));
+    await manager.getByText('通过 SSH 添加设备',{exact:true}).click();
+    await manager.getByLabel('SSH 主机或别名').fill('test-node');
+    await manager.getByLabel('显示名称（选填）').fill('Lab');
+    await manager.getByRole('button',{name:'连接并部署',exact:true}).click();
+    await manager.getByText('Demo 已部署到 Lab',{exact:true}).waitFor();
+    assert.ok(calls.indexOf('vulcan.node.pairssh alias="test-node" kind="docker" port="47884" label="Lab"')
+      <calls.indexOf('vulcan.node.deploy module="Demo" target="c"'));
+    await manager.getByRole('button',{name:'关闭',exact:true}).click();
     await page.getByRole('button',{name:'打开发现根',exact:true}).click();
     await page.getByRole('dialog').getByText('HistoryAurora.nupkg',{exact:true}).waitFor();
     await page.keyboard.press('Escape');

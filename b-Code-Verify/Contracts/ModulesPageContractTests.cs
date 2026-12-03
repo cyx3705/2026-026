@@ -15,7 +15,7 @@ namespace HistoryAurora.Verify;
 /// 描述式的（REQ-UI-052），XAML 不存在了，但**它守的三件事一件没变**：
 ///
 /// <list type="number">
-///   <item>三个动作齐全：刷新设备以及模块 / 刷新设备 / 打开发现根；</item>
+///   <item>显示刷新设备以及模块、刷新设备、设备管理和打开发现根；</item>
 ///   <item>页面上没有指令清单——那是命令集页的事，两页曾经混在一起过；</item>
 ///   <item>装载列走选择弹窗和 <c>vulcan.node.place</c>，**不得**直接开 WPF 的
 ///         <c>OpenFolderDialog</c> / <c>OpenFileDialog</c>。</item>
@@ -24,7 +24,7 @@ namespace HistoryAurora.Verify;
 public sealed class ModulesPageContractTests
 {
     [Fact]
-    public void ModulesPageDeclaresThreeActionsAndNoCommandList()
+    public void ModulesPageDeclaresDeviceManagementAndNoCommandList()
     {
         using var document = JsonDocument.Parse(HostedPageDescriptions.Json);
         var page = document.RootElement
@@ -41,7 +41,8 @@ public sealed class ModulesPageContractTests
             .Select(widget => widget.GetProperty("action").GetString())
             .ToList();
 
-        Assert.Equal(["modules.reload", "modules.refreshdevices", "modules.opendir"], actions);
+        Assert.Equal(["modules.reload", "modules.refreshdevices", "modules.devices", "modules.opendir"], actions);
+        Assert.Contains(HostedPageData.Actions, action => action.Id == "modules.devices" && action.Command == "aurora.ui.devices");
 
         // 表只有一张，列里没有任何指令清单——指令归命令集页。
         var table = children.Single(child => child.GetProperty("type").GetString() == "table");

@@ -10,6 +10,7 @@ import {actionInvocation} from './protocol.js';
 import {selectionRegistry,selectionReport} from './selection.js';
 import {validatePanel} from './panel-model.js';
 import {missingReport,walkPageNodes} from './page-tree.js';
+import {openDeviceManager} from './device-manager.js';
 
 const sameId=(left,right)=>String(left??'').toLowerCase()===String(right??'').toLowerCase();
 function panelReport(state,floats) {
@@ -114,6 +115,7 @@ export function createBrowserCommands({state,workspace,dialog:openDialog,dialogF
       }
       const result=await execute(name,ownerDocument,trace,context);if(result.success!==false)await refresh();return result;
     }
+    if(command==='aurora.ui.devices') { openDeviceManager({dialog,invoke,refresh}); return true; }
     if(command==='aurora.module.reloadall') { await invoke('vulcan.node.devices'); await refresh(); return true; }
     if(command==='aurora.module.refreshdevices') { await invoke('vulcan.node.refresh'); await refresh(); return true; }
     if(command==='aurora.module.place') {
