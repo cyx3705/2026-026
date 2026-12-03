@@ -25,6 +25,7 @@ public sealed class ShellPage : ContentPage
     private CancellationTokenSource? _connecting;
 #if WINDOWS
     private bool _chromeAttached;
+    private Uri? _serviceOrigin;
 #endif
 
     public ShellPage()
@@ -112,6 +113,9 @@ public sealed class ShellPage : ContentPage
                         if (cancellation.IsCancellationRequested)
                             return;
                         await BypassCacheAsync();
+#if WINDOWS
+                        _serviceOrigin = new Uri(address);
+#endif
                         _web.Source = new UrlWebViewSource { Url = address };
                         _web.IsVisible = true;
                         _overlay.IsVisible = false;
@@ -147,7 +151,7 @@ public sealed class ShellPage : ContentPage
         {
             if (!_chromeAttached)
             {
-                await WindowChrome.AttachAsync(view, this);
+                await WindowChrome.AttachAsync(view, this, () => _serviceOrigin);
                 _chromeAttached = true;
             }
             await view.EnsureCoreWebView2Async();

@@ -62,7 +62,7 @@ public sealed class HeadlessServiceContractTests
         Assert.DoesNotContain("aurora.app.window", names);
         Assert.DoesNotContain("aurora.ui.autohide", names);
         Assert.Contains("aurora.ui.popup", names);
-        Assert.Equal(68, names.Count + ModuleOwned.Length);
+        Assert.Equal(69, names.Count + ModuleOwned.Length);
     }
 
     /// <summary>

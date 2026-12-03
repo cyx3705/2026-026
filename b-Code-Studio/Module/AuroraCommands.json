@@ -1,5 +1,10 @@
 [
   {
+    "name": "aurora.ui.capture",
+    "summary": "截取当前 Aurora 桌面板或浏览器标签页",
+    "hiddenReason": "Diana 截图内部协议，不直接对远端暴露"
+  },
+  {
     "name": "aurora.app.about",
     "summary": "显示关于对话框"
   },

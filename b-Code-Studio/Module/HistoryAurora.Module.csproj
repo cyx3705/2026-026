@@ -2,13 +2,7 @@
   <Import Project="..\AuroraVersion.props" />
 
   <PropertyGroup>
-    <!--
-      2.1.0：Aurora 是装在宿主上的无界面服务，界面只在浏览器里（REQ-WEB-040/041）。
-      仍目标 net8.0-windows 并开 UseWPF，只为一件事：给宿主的 IFrontend.UiContext 提供一条 STA Dispatcher，
-      别的模块声明 RequiresUiThread 的指令要在上面建它们自己的 WPF 窗口。本程序集不含任何窗口与 XAML。
-    -->
     <TargetFramework>net8.0-windows</TargetFramework>
-    <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>HistoryAurora</AssemblyName>

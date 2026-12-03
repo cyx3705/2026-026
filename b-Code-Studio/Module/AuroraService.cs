@@ -1,6 +1,5 @@
 using System.IO;
 using System.Text.Json;
-using System.Windows.Threading;
 using HistoryAurora.Shell.Components.Pages;
 using HistoryAurora.Shell.Neutral.Commands;
 using HistoryAurora.Shell.Neutral.CommandSurface;
@@ -17,16 +16,15 @@ namespace HistoryAurora.Module;
 /// </summary>
 /// <remarks>
 /// <para>Attach 时做四件事：登记 aurora.* 指令、拉起 Aurora Web 子进程、登记为宿主唯一前端、
-/// 起一条不建窗口的 STA 线程交给宿主（别的模块声明 RequiresUiThread 的指令仍需要它建自己的 WPF 窗）。</para>
-/// <para>卸载与热装走 <see cref="Dispose"/>：关子进程（关 stdin，3 秒等不到就强杀）、停 STA 线程、退订事件。</para>
+/// 为需要编组的命令提供串行 .NET 上下文。</para>
+/// <para>卸载与热装走 <see cref="Dispose"/>：关子进程（关 stdin，3 秒等不到就强杀）、释放调度上下文、退订事件。</para>
 /// </remarks>
 internal sealed class AuroraService : IDisposable
 {
     private readonly List<IDisposable> _subscriptions = [];
     private readonly WebProcess _web;
     private readonly MemoryShellLog _log;
-    private readonly Thread _uiThread;
-    private readonly Dispatcher _dispatcher;
+    private readonly WebSynchronizationContext _uiContext;
     private IDisposable? _frontend;
     private bool _disposed;
 
@@ -34,8 +32,12 @@ internal sealed class AuroraService : IDisposable
     {
         var environment = context.Environment;
         var executable = Path.Combine(environment.PackageDirectory, "web", "HistoryAurora.Web.exe");
-        _web = new WebProcess(executable, context.Log);
-        (_uiThread, _dispatcher) = StartUiThread();
+        var configuredPort = Environment.GetEnvironmentVariable("HISTORYAURORA_WEB_PORT");
+        var port = int.TryParse(configuredPort, out var parsed) && parsed is > 0 and <= 65535
+            ? parsed
+            : WebProcess.DefaultPort;
+        _web = new WebProcess(executable, context.Log, port);
+        _uiContext = new WebSynchronizationContext(context.Log);
 
         // 控制台只显示宿主那一份日志（DEC-042）：Aurora 不另建日志。
         _log = HostLogFeed.Create(context);
@@ -67,11 +69,9 @@ internal sealed class AuroraService : IDisposable
         _subscriptions.Add(context.Subscribe("vulcan.module.changed", _ =>
             _web.Broadcast("aurora.ui.refreshdata", new Dictionary<string, string> { ["page"] = "modules" })));
 
-        var shell = new ShellLauncher(environment.DataDirectory, context.Log);
-        _web.ShellSeen += shell.Remember;
         // 网页控制台每两秒拉一次日志。走 Execute 会把回执写回同一份日志，下一次又匹配到它。
         _web.QuietCommand = (text, cancellation) => bus.InvokeAsync(text, "AuroraWeb", cancellation);
-        _frontend = context.RegisterFrontend(new WebFrontend(new DispatcherSynchronizationContext(_dispatcher), _web, shell, context.Log));
+        _frontend = context.RegisterFrontend(new WebFrontend(_uiContext, _web, context.Log));
         _web.EnsureStarted();
     }
 
@@ -104,31 +104,7 @@ internal sealed class AuroraService : IDisposable
         _subscriptions.Clear();
         _log.Dispose();
         _web.Dispose();
-        if (!_dispatcher.HasShutdownStarted)
-            _dispatcher.BeginInvokeShutdown(DispatcherPriority.Send);
-        if (!ReferenceEquals(Thread.CurrentThread, _uiThread))
-            _uiThread.Join(TimeSpan.FromSeconds(5));
-    }
-
-    /// <summary>不建窗口的 STA 线程；后台线程，不钉住宿主进程。</summary>
-    private static (Thread Thread, Dispatcher Dispatcher) StartUiThread()
-    {
-        Dispatcher? dispatcher = null;
-        using var ready = new ManualResetEventSlim(false);
-        var thread = new Thread(() =>
-        {
-            dispatcher = Dispatcher.CurrentDispatcher;
-            ready.Set();
-            Dispatcher.Run();
-        })
-        {
-            Name = "HistoryAurora.UiContext",
-            IsBackground = true,
-        };
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        ready.Wait();
-        return (thread, dispatcher!);
+        _uiContext.Dispose();
     }
 }
 

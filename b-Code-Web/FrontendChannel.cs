@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -18,6 +19,7 @@ public sealed class FrontendChannel
     private sealed class Client(string id, string kind)
     {
         public string Id { get; } = id;
+        public string Session { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         public string Kind { get; } = kind;
         public Channel<string> Outbox { get; } = Channel.CreateUnbounded<string>();
         public long ActiveStamp;
@@ -26,7 +28,9 @@ public sealed class FrontendChannel
     }
 
     private readonly ConcurrentDictionary<string, Client> _clients = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonElement>> _waiting = new(StringComparer.Ordinal);
+    private sealed record PendingRequest(Client Target, TaskCompletionSource<JsonElement> Reply);
+
+    private readonly ConcurrentDictionary<string, PendingRequest> _waiting = new(StringComparer.Ordinal);
     private long _clock;
 
     /// <summary>当前连着的网页数。</summary>
@@ -55,6 +59,8 @@ public sealed class FrontendChannel
         try
         {
             await context.Response.WriteAsync(": connected\n\n", context.RequestAborted);
+            var session = JsonSerializer.Serialize(new { token = client.Session });
+            await context.Response.WriteAsync($"event: session\ndata: {session}\n\n", context.RequestAborted);
             await context.Response.Body.FlushAsync(context.RequestAborted);
             using var heartbeat = new PeriodicTimer(TimeSpan.FromSeconds(20));
             var beat = heartbeat.WaitForNextTickAsync(context.RequestAborted).AsTask();
@@ -85,8 +91,7 @@ public sealed class FrontendChannel
         }
         finally
         {
-            if (_clients.TryGetValue(id, out var current) && ReferenceEquals(current, client))
-                _clients.TryRemove(id, out _);
+            _clients.TryRemove(new KeyValuePair<string, Client>(id, client));
             Drop(client, "网页已关闭");
             ClientsChanged?.Invoke(_clients.Count);
         }
@@ -104,8 +109,20 @@ public sealed class FrontendChannel
     }
 
     /// <summary>网页回传一条推送的执行结果。</summary>
-    public bool Complete(string requestId, JsonElement result)
-        => _waiting.TryRemove(requestId, out var waiter) && waiter.TrySetResult(result.Clone());
+    public bool Complete(string requestId, string session, JsonElement result)
+    {
+        if (!_waiting.TryGetValue(requestId, out var waiting)
+            || !string.Equals(waiting.Target.Session, session, StringComparison.Ordinal)
+            || !_clients.TryGetValue(waiting.Target.Id, out var connected)
+            || !ReferenceEquals(connected, waiting.Target))
+            return false;
+        return _waiting.TryRemove(requestId, out var completed) && completed.Reply.TrySetResult(result.Clone());
+    }
+
+    public bool HasSession(string token) => FindSession(token) is not null;
+
+    private Client? FindSession(string token)
+        => _clients.Values.FirstOrDefault(client => string.Equals(client.Session, token, StringComparison.Ordinal));
 
     /// <summary>
     /// 推一条界面指令给最近活跃的网页并等结果。
@@ -113,15 +130,15 @@ public sealed class FrontendChannel
     /// <param name="command">完整指令名，例如 aurora.ui.dialog。</param>
     /// <param name="args">参数对象（名 → 字符串值）。</param>
     /// <param name="cancellation">宿主那边的取消；取消时网页上未完成的界面不撤回，结果丢弃。</param>
-    public async Task<JsonElement> InvokeAsync(string command, JsonElement args, CancellationToken cancellation)
+    public async Task<JsonElement> InvokeAsync(string command, JsonElement args, CancellationToken cancellation, string? session = null)
     {
-        var target = PickTarget();
+        var target = session is null ? PickTarget() : FindSession(session);
         if (target == null)
             return Failure("没有打开的 Aurora 网页：请先在浏览器打开 Aurora（vulcan.app.show）");
 
         var requestId = Guid.NewGuid().ToString("N");
         var waiter = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _waiting[requestId] = waiter;
+        _waiting[requestId] = new PendingRequest(target, waiter);
         target.Pending[requestId] = 0;
         var payload = JsonSerializer.Serialize(new { id = requestId, command, args });
         target.Outbox.Writer.TryWrite($"event: invoke\ndata: {payload}\n\n");
@@ -170,6 +187,6 @@ public sealed class FrontendChannel
         client.Outbox.Writer.TryComplete();
         foreach (var requestId in client.Pending.Keys)
             if (_waiting.TryRemove(requestId, out var waiter))
-                waiter.TrySetResult(Failure(reason + "，界面请求未完成"));
+                waiter.Reply.TrySetResult(Failure(reason + "，界面请求未完成"));
     }
 }

@@ -23,7 +23,7 @@ namespace AuroraShell;
 internal static class WindowChrome
 {
     // launch：本壳可执行文件的位置。网页把它报给 Aurora，宿主下次 vulcan.app.show 时直接拉起壳而不是开浏览器标签。
-    private static readonly string Marker = "globalThis.oneHistoryShell = Object.freeze({ version: 1, launch: "
+    private static readonly string Marker = "globalThis.oneHistoryShell = Object.freeze({ version: 1, capture: true, launch: "
         + JsonSerializer.Serialize(Environment.ProcessPath ?? "") + " });";
 
     /// <summary>
@@ -84,13 +84,14 @@ internal static class WindowChrome
     /// 给一个网页视图接上窗口桥。<paramref name="host"/> 是承载它的 MAUI 页面；所在窗口在用到时才取，
     /// 因为弹出窗口的页面接上网页视图时，MAUI 还没把它挂到窗口上。
     /// </summary>
-    public static async Task<CoreWebView2> AttachAsync(Microsoft.UI.Xaml.Controls.WebView2 view, Page host)
+    public static async Task<CoreWebView2> AttachAsync(Microsoft.UI.Xaml.Controls.WebView2 view, Page host, Func<Uri?> serviceOrigin)
     {
         await view.EnsureCoreWebView2Async();
         var core = view.CoreWebView2;
         await core.AddScriptToExecuteOnDocumentCreatedAsync(Marker);
         core.WebMessageReceived += (_, e) => OnMessage(host.Window, e);
-        core.NewWindowRequested += (_, e) => OpenPopup(e);
+        WebViewCapture.Attach(core, serviceOrigin);
+        core.NewWindowRequested += (_, e) => OpenPopup(e, serviceOrigin);
         core.WindowCloseRequested += (_, _) =>
         {
             if (host.Window is { } window)
@@ -234,12 +235,12 @@ internal static class WindowChrome
         window.MoveAndResize(DisplayArea.GetFromWindowId(window.Id, DisplayAreaFallback.Nearest).WorkArea);
     }
 
-    private static async void OpenPopup(CoreWebView2NewWindowRequestedEventArgs e)
+    private static async void OpenPopup(CoreWebView2NewWindowRequestedEventArgs e, Func<Uri?> serviceOrigin)
     {
         var deferral = e.GetDeferral();
         try
         {
-            var page = new PopupPage();
+            var page = new PopupPage(serviceOrigin);
             var features = e.WindowFeatures;
             var popup = new Window(page) { Title = "OneHistory" };
             if (features.HasSize)

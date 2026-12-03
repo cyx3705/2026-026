@@ -2,6 +2,9 @@
 // The server picks the most recently active page, so this page reports focus and visibility.
 const headers={'Content-Type':'application/json','X-Aurora-Web':'1'};
 
+let sessionToken="";
+export const browserSessionToken=()=>sessionToken;
+
 export function clientId(storage=globalThis.sessionStorage) {
   try {
     const saved=storage?.getItem('aurora.web.client');
@@ -31,17 +34,26 @@ export function connectFrontendLink({run,report=()=>{},win=globalThis,doc=global
   const source=new win.EventSource(`/api/events?client=${id}&kind=${mode}${launch?`&launch=${encodeURIComponent(launch)}`:''}`);
   const post=(path,body)=>win.fetch(path,{method:'POST',headers,body:JSON.stringify(body)}).catch(()=>undefined);
   const active=()=>post('/api/events/active',{client:id,visible:doc.visibilityState!=='hidden'});
+  let session='';
+  const clearSession=()=>{if(sessionToken===session)sessionToken='';session='';};
   source.addEventListener('open',active);
+  source.addEventListener('error',clearSession);
+  source.addEventListener('session',event=>{
+    let token;
+    try {token=JSON.parse(event.data).token;} catch {return;}
+    if(typeof token==='string'&&/^[0-9A-F]{64}$/.test(token))sessionToken=session=token;
+  });
   source.addEventListener('invoke',async event=>{
     let request;
     try {request=JSON.parse(event.data);}catch {return;}
+    const replySession=session;
     let result;
     try {result=pushedResult(request.command,await run(request.command,request.args??{}));}
     catch(error){result={success:false,message:error?.message??String(error)};}
-    if(request.id)await post('/api/events/reply',{id:request.id,result});
+    if(request.id)await post('/api/events/reply',{id:request.id,session:replySession,result});
     else if(result.success===false)report(new Error(result.message));
   });
   win.addEventListener('focus',active);
   doc.addEventListener('visibilitychange',active);
-  return {id,close:()=>source.close()};
+  return {id,close:()=>{clearSession();source.close();}};
 }

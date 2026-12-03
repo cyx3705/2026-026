@@ -14,6 +14,8 @@ if (parentMode)
     builder.Logging.ClearProviders();   // stdout belongs to the module protocol (REQ-WEB-041).
 builder.Services.AddHttpClient("portunus", client => client.Timeout = TimeSpan.FromMinutes(5));
 var channel = new FrontendChannel();
+var dataRoot = Path.GetFullPath(Environment.GetEnvironmentVariable("HISTORYVULCAN_LAB_ROOT")
+    ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "HistoryVulcan"));
 var app = builder.Build();
 // REQ-WEB-042: dev runs serve the source folder; the module package serves the copy embedded in this assembly.
 var physicalRoot = Path.Combine(app.Environment.ContentRootPath, "wwwroot");
@@ -75,9 +77,10 @@ app.MapPost("/api/events/reply", async (HttpContext context) =>
 {
     var input = await JsonSerializer.DeserializeAsync<JsonElement>(context.Request.Body, cancellationToken: context.RequestAborted);
     if (!input.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String
+        || !input.TryGetProperty("session", out var session) || session.ValueKind != JsonValueKind.String
         || !input.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.Object)
-        return Results.BadRequest(new { success = false, message = "回执缺少 id 或 result" });
-    return channel.Complete(id.GetString()!, result)
+        return Results.BadRequest(new { success = false, message = "回执缺少 id、session 或 result" });
+    return channel.Complete(id.GetString()!, session.GetString()!, result)
         ? Results.Json(new { success = true })
         : Results.NotFound(new { success = false, message = "该请求已结束或不存在" });
 });
@@ -113,8 +116,7 @@ app.MapPost("/api/action-description", (Delegate)HistoryAurora.Web.DescriptionEn
 // Personal standalone panels share the desktop source, without modifying it.
 app.MapGet("/api/panels", () =>
 {
-    var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "HistoryVulcan", "ModuleData", "HistoryAurora", "panels");
+    var directory = Path.Combine(dataRoot, "ModuleData", "HistoryAurora", "panels");
     try { return Results.Json(HistoryAurora.Web.PanelFileReader.Read(directory), HistoryAurora.Web.PanelFileReader.WriteOptions); }
     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
     {
@@ -124,8 +126,7 @@ app.MapGet("/api/panels", () =>
 // REQ-WEB-013: read desktop scene history without changing its files or current window.
 app.MapGet("/api/layout-history", async (HttpContext context) =>
 {
-    var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "HistoryVulcan", "ModuleData", "HistoryAurora", "layout");
+    var directory = Path.Combine(dataRoot, "ModuleData", "HistoryAurora", "layout");
     var layouts = new Dictionary<string, JsonElement>();
     var errors = new List<string>();
     if (Directory.Exists(directory))
@@ -147,8 +148,7 @@ app.MapGet("/api/layout-history", async (HttpContext context) =>
     }
     return Results.Json(new { schemaVersion = 1, layouts, errors });
 });
-app.MapGet("/api/module-root", () => Results.Json(new { path = Path.Combine(
-    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "HistoryVulcan", "Modules") }));
+app.MapGet("/api/module-root", () => Results.Json(new { path = Path.Combine(dataRoot, "Modules") }));
 // REQ-WEB-010: browser-owned source picker lists server paths without reading file contents.
 app.MapPost("/api/files", async (HttpContext context) =>
 {
@@ -213,8 +213,7 @@ app.MapPost("/api/command", async (HttpContext context, IHttpClientFactory facto
             return Results.Content(snapshot.GetRawText(), "application/json");
         }
         // Read on every request: Portunus rotates both port and token after restarting.
-        var endpointPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "HistoryVulcan", "ModuleData", "HistoryPortunus", "endpoint.json");
+        var endpointPath = Path.Combine(dataRoot, "ModuleData", "HistoryPortunus", "endpoint.json");
         using var endpoint = JsonDocument.Parse(await File.ReadAllTextAsync(endpointPath, context.RequestAborted));
         var port = endpoint.RootElement.GetProperty("port").GetInt32();
         using var request = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{port}/api/command");
@@ -222,6 +221,13 @@ app.MapPost("/api/command", async (HttpContext context, IHttpClientFactory facto
             endpoint.RootElement.GetProperty("accessToken").GetString());
         request.Headers.Add("X-HistoryVulcan-Client", "Shell");
         request.Headers.Add("X-Client-Name", "AuroraWeb");
+        var browserSession = context.Request.Headers["X-Aurora-Session"].ToString();
+        if (browserSession.Length > 0)
+        {
+            if (!channel.HasSession(browserSession))
+                return Results.StatusCode(403);
+            request.Headers.Add("X-HistoryVulcan-Aurora-Session", browserSession);
+        }
         request.Content = JsonContent.Create(new { text = value.GetString() });
         using var response = await factory.CreateClient("portunus").SendAsync(request, context.RequestAborted);
         var body = await response.Content.ReadAsStringAsync(context.RequestAborted);

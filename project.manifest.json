@@ -82,7 +82,7 @@
     "Shell only (b-Code-Shell): .NET 9 SDK with maui-windows and maui-android workloads, Android SDK and JDK 17; not needed by the module pipeline",
     "Optional browser validation: Playwright available to Node through NODE_PATH; installed Microsoft Edge by default (AURORA_BROWSER_CHANNEL overrides)",
     "HistoryVulcan >= 8.0.2 host snapshot from ../2026-023-HistoryVulcan/z-Publish/host",
-    ".NET 8 SDK, Windows Desktop Runtime and ASP.NET Core 8 runtime (Aurora Web runs as a child process of the module)"
+    ".NET 8 SDK and ASP.NET Core 8 runtime (Aurora Web runs as a child process of the module)"
   ],
   "contextExclusions": [
     "z-Publish/**",

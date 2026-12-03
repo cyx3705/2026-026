@@ -11,7 +11,7 @@ internal sealed class PopupPage : ContentPage
     private readonly WebView _web = new();
     private readonly TaskCompletionSource<CoreWebView2> _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public PopupPage()
+    public PopupPage(Func<Uri?> serviceOrigin)
     {
         this.SetAppThemeColor(BackgroundColorProperty, Color.FromArgb("#FBFAF7"), Color.FromArgb("#121414"));
         Content = _web;
@@ -21,7 +21,7 @@ internal sealed class PopupPage : ContentPage
                 return;
             try
             {
-                _ready.TrySetResult(await WindowChrome.AttachAsync(view, this));
+                _ready.TrySetResult(await WindowChrome.AttachAsync(view, this, serviceOrigin));
             }
             catch (Exception ex)
             {

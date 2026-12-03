@@ -449,6 +449,20 @@ try {setTheme(localStorage.getItem('aurora.web.theme')||'light');}catch {setThem
 adoptTitleRow(document.querySelector('.rail-brand'),{keep:[document.querySelector('.rail-tools')],dragRegion:$('rail')});addResizeEdges(document);
 connect();
 // REQ-WEB-040: the host reaches this page through the Aurora module; window verbs map onto the page.
+let lastConsoleSlash=-Infinity;
+document.addEventListener('keydown',event=>{
+  if(event.defaultPrevented || event.repeat || event.isComposing || event.ctrlKey || event.altKey
+    || event.metaKey || event.key!=='/' || event.target?.closest?.('input,textarea,select,[contenteditable],dialog')){
+    lastConsoleSlash=-Infinity;
+    return;
+  }
+  const now=performance.now();
+  if(now-lastConsoleSlash>=600){lastConsoleSlash=now;return;}
+  lastConsoleSlash=-Infinity;
+  event.preventDefault();
+  void browserCommand('vulcan.app.focusconsole',{}).catch(report);
+});
+
 connectFrontendLink({report,run:async(command,args)=>{
   const name=String(command).toLowerCase();
   if(name==='vulcan.app.show'){window.focus();return {success:true,message:'Aurora 网页已打开'};}

@@ -24,8 +24,10 @@ test('REQ-WEB-040: an invoke event runs locally and posts exactly one reply', as
   const doc={visibilityState:'visible',addEventListener:(name,handler)=>{docListeners[name]=handler;}};
   const link=connectFrontendLink({win,doc,run:async(command,args)=>{if(command==='boom')throw new Error('炸了');return {success:true,message:`${command}:${args.kind}`};}});
   assert.equal(FakeSource.last.url,`/api/events?client=${link.id}&kind=desktop`);
+  const token='A'.repeat(64);
+  listeners.session({data:JSON.stringify({token})});
   await listeners.invoke({data:JSON.stringify({id:'r1',command:'aurora.ui.dialog',args:{kind:'confirm'}})});
-  assert.deepEqual(posts.at(-1),['/api/events/reply',{id:'r1',result:{success:true,message:'aurora.ui.dialog:confirm'}}]);
+  assert.deepEqual(posts.at(-1),['/api/events/reply',{id:'r1',session:token,result:{success:true,message:'aurora.ui.dialog:confirm'}}]);
   await listeners.invoke({data:JSON.stringify({id:'r2',command:'boom',args:{}})});
   assert.equal(posts.at(-1)[1].result.success,false);
   const before=posts.length;

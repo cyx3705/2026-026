@@ -101,7 +101,11 @@ internal static class AuroraCommands
 
     private static void RegisterForwarded(CommandTable table, WebProcess web)
     {
-        foreach (var descriptor in ReadForwarded(name => context => web.InvokeAsync(name, ArgumentsOf(context), context.Cancellation)))
+        foreach (var descriptor in ReadForwarded(name => context =>
+        {
+            var session = name == "aurora.ui.capture" ? WebFrontend.CurrentBrowserSession() : null;
+            return web.InvokeAsync(name, ArgumentsOf(context), context.Cancellation, session);
+        }))
             table.Register(descriptor, FrontendCommandSource.Name);
     }
 

@@ -134,7 +134,7 @@ internal sealed class WebProcess : IDisposable
     }
 
     /// <summary>推一条界面指令给最近活跃的网页并等结果。</summary>
-    public async Task<CommandResult> InvokeAsync(string command, IReadOnlyDictionary<string, string> args, CancellationToken cancellation)
+    public async Task<CommandResult> InvokeAsync(string command, IReadOnlyDictionary<string, string> args, CancellationToken cancellation, string? session = null)
     {
         EnsureStarted();
         if (!await WaitReadyAsync(TimeSpan.FromSeconds(15)).ConfigureAwait(false))
@@ -145,7 +145,7 @@ internal sealed class WebProcess : IDisposable
         _waiting[id] = waiter;
         try
         {
-            if (!Send(new { id, op = "invoke", command, args }))
+            if (!Send(new { id, op = "invoke", command, args, session }))
                 return CommandResult.Fail("Aurora Web 已退出");
             using var registration = cancellation.Register(() => waiter.TrySetCanceled(cancellation));
             return ToResult(await waiter.Task.ConfigureAwait(false));

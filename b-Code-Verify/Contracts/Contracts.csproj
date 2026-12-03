@@ -1,11 +1,9 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net8.0-windows</TargetFramework>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
-    <!-- 承接自宿主的停靠/顶栏契约测试要构造真实 ShellWindow，需要 WPF。 -->
-    <UseWPF>true</UseWPF>
     <!-- 承接自宿主的测试依赖隐式 using（System、System.IO、System.Linq …），
          宿主测试工程本就开着；不开会在搬迁后冒出大量"找不到 Path/Directory"。 -->
     <ImplicitUsings>enable</ImplicitUsings>

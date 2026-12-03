@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
@@ -56,6 +57,8 @@ public sealed class ModuleLoadTests
         var context = new ModuleProbeLoadContext(modulePath);
         var assembly = context.LoadFromAssemblyPath(modulePath);
         Assert.True(assembly.IsCollectible);
+        Assert.DoesNotContain(assembly.GetReferencedAssemblies(), reference =>
+            reference.Name is "WindowsBase" or "PresentationCore" or "PresentationFramework" or "System.Xaml");
         using (var stream = assembly.GetManifestResourceStream(AuroraCommands.ManifestResource))
         {
             Assert.NotNull(stream);
@@ -97,39 +100,68 @@ public sealed class ModuleLoadTests
             Assert.False(result.Success);
             Assert.Contains("没有打开的 Aurora 网页", result.Message, StringComparison.Ordinal);
 
-            // REQ-WEB-045：壳里的网页连上时把壳路径经子进程报给模块，模块记下、只认 AuroraShell.exe。
-            var data = Directory.CreateTempSubdirectory("aurora-shell-");
-            try
-            {
-                var fake = Path.Combine(data.FullName, ShellLauncher.ExecutableName);
-                File.WriteAllText(fake, "");
-                var seen = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-                web.ShellSeen += path => seen.TrySetResult(path);
-                using var http = new HttpClient();
-                http.DefaultRequestHeaders.Add("X-Aurora-Web", "1");
-                using var stream = await http.GetAsync(
-                    $"{web.Url}api/events?client=shellsmoke01&kind=shell&launch={Uri.EscapeDataString(fake)}",
-                    HttpCompletionOption.ResponseHeadersRead);
-                Assert.Same(seen.Task, await Task.WhenAny(seen.Task, Task.Delay(10000)));
-                var reported = await seen.Task;
-                Assert.Equal(fake, reported);
-                Assert.True(await web.WaitClientAsync(TimeSpan.FromSeconds(5)));
-
-                var launcher = new ShellLauncher(data.FullName, log);
-                launcher.Remember(Path.Combine(data.FullName, "notepad.exe"));
-                Assert.False(File.Exists(Path.Combine(data.FullName, "shell.json")), "非 AuroraShell.exe 的路径不能被记下");
-                launcher.Remember(reported);
-                Assert.Contains(fake.Replace("\\", "\\\\"), File.ReadAllText(Path.Combine(data.FullName, "shell.json")), StringComparison.Ordinal);
-            }
-            finally
-            {
-                data.Delete(recursive: true);
-            }
+            using var browser = new HttpClient();
+            browser.DefaultRequestHeaders.Add("X-Aurora-Web", "1");
+            using var stream = await browser.GetAsync(
+                $"{web.Url}api/events?client=browsersmoke01&kind=desktop",
+                HttpCompletionOption.ResponseHeadersRead);
+            Assert.True(await web.WaitClientAsync(TimeSpan.FromSeconds(5)));
         }
 
         using var probe = new TcpListener(IPAddress.Loopback, port);
         probe.Start();
         probe.Stop();
+    }
+
+    [Fact]
+    public async Task BrowserConfirmationIsBoundToTheOriginatingStream()
+    {
+        var executable = Path.Combine(RepositoryRoot(), "b-Code-Studio", "Module", "bin", "Release", "net8.0-windows", "web", "HistoryAurora.Web.exe");
+        using var web = new WebProcess(executable, new RecordingLog(), FreePort());
+        web.EnsureStarted();
+        Assert.True(await web.WaitReadyAsync(TimeSpan.FromSeconds(30)));
+        using var http = new HttpClient();
+        http.DefaultRequestHeaders.Add("X-Aurora-Web", "1");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var first = await http.GetAsync($"{web.Url}api/events?client=browser01", HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        using var firstReader = new StreamReader(await first.Content.ReadAsStreamAsync(timeout.Token));
+        var firstSession = (await ReadEventAsync(firstReader, "session", timeout.Token)).GetProperty("token").GetString();
+        using var second = await http.GetAsync($"{web.Url}api/events?client=browser02", HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        using var secondReader = new StreamReader(await second.Content.ReadAsStreamAsync(timeout.Token));
+        var secondSession = (await ReadEventAsync(secondReader, "session", timeout.Token)).GetProperty("token").GetString();
+        Assert.NotEqual(firstSession, secondSession);
+
+        var result = web.InvokeAsync("aurora.ui.dialog",
+            new Dictionary<string, string> { ["kind"] = "confirm" }, timeout.Token, firstSession);
+        var delivered = await ReadEventAsync(firstReader, "invoke", timeout.Token);
+        var id = delivered.GetProperty("id").GetString();
+        var response = new { success = true, message = "已确认" };
+        using var foreign = await http.PostAsJsonAsync(web.Url + "api/events/reply",
+            new { id, session = secondSession, result = response }, timeout.Token);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, foreign.StatusCode);
+        using var correct = await http.PostAsJsonAsync(web.Url + "api/events/reply",
+            new { id, session = firstSession, result = response }, timeout.Token);
+        Assert.True(correct.IsSuccessStatusCode);
+        Assert.True((await result).Success);
+        using var replay = await http.PostAsJsonAsync(web.Url + "api/events/reply",
+            new { id, session = firstSession, result = response }, timeout.Token);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, replay.StatusCode);
+        var unknown = await web.InvokeAsync("aurora.ui.dialog",
+            new Dictionary<string, string>(), timeout.Token, new string('A', 64));
+        Assert.False(unknown.Success);
+    }
+
+    private static async Task<JsonElement> ReadEventAsync(StreamReader stream, string name, CancellationToken cancellation)
+    {
+        while (await stream.ReadLineAsync(cancellation) is { } line)
+        {
+            if (line != $"event: {name}")
+                continue;
+            var data = await stream.ReadLineAsync(cancellation);
+            Assert.StartsWith("data: ", data);
+            return JsonSerializer.Deserialize<JsonElement>(data![6..]);
+        }
+        throw new EndOfStreamException(name);
     }
 
     private static int FreePort()

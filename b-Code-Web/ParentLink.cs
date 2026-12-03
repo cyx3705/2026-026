@@ -126,7 +126,10 @@ public static class ParentLink
                     Send(new { id, result = new { success = true, message = $"已通知 {count} 个网页" } });
                 return;
             }
-            var result = await channel.InvokeAsync(command, args, stopping).ConfigureAwait(false);
+            var session = root.TryGetProperty("session", out var target) && target.ValueKind == JsonValueKind.String
+                ? target.GetString()
+                : null;
+            var result = await channel.InvokeAsync(command, args, stopping, session).ConfigureAwait(false);
             if (id != null)
                 Send(new { id, result });
         }

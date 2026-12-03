@@ -1,3 +1,4 @@
+import {captureCurrentPage} from './page-capture.js';
 import {el,isVisible} from './dom.js';
 import {pageIds} from './layout.js';
 import {consoleSetting} from './console-model.js';
@@ -52,6 +53,7 @@ export function createBrowserCommands({state,workspace,dialog:openDialog,dialogF
       return {success:true,message:`共 ${actions.length} 条动作：\n${actions.map(action=>`${action.id} → ${action.command}（${action.owner}）`).join('\n')}`
         +(broken.length?`\n\n${broken.length} 条断链：\n${broken.map(action=>`${action.id} → ${action.command}`).join('\n')}`:''),data:actions};
     }
+    if(command==='aurora.ui.capture')return captureCurrentPage(dialog);
     if(command==='aurora.ui.dialog')return showCommandDialog(args,dialog);
     if(command==='aurora.ui.popup'){
       const name=args.name??args[0],on=String(args.on??args[1]??'true').toLowerCase();
