@@ -412,13 +412,17 @@ function reloadActions() {
       data:{actions:registry.actions.size,...rebuilt,errors:registry.errors}};
   });
 }
-function invalidateOwner(value) {
+function invalidateOwner(value,{allowAbsent=false}={}) {
   const domain=moduleDomain(value),owner=expectedOwner(domain);
   return enqueueRegistration(async()=>{
     const catalog=rowsOf(await invoke('vulcan.command.list')),names=catalog.map(c=>c.commandName??c.name);
     const registry=await loadModuleActions(names,invoke,{domain,existing:state.moduleActions}),errors=[...registry.errors];
     let pages;
-    try {pages=replaceOwnerPages(state.pages,await loadModulePages(domain,invoke),owner);}
+    try {
+      const advertised=names.some(name=>name?.toLowerCase()===`${domain}.ui.describe`);
+      const descriptions=allowAbsent&&!advertised?[]:await loadModulePages(domain,invoke);
+      pages=replaceOwnerPages(state.pages,descriptions,owner);
+    }
     catch(error){errors.push(`${domain}.ui.describe：${error.message}`);}
     const changed=new Set([...state.moduleActions.values(),...registry.actions.values()].filter(action=>action.owner.toLowerCase()===owner.toLowerCase()).map(action=>action.id));
     state.catalog=catalog;state.moduleActions=registry.actions;state.actions=new Map([...state.localActions,...registry.actions]);

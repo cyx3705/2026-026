@@ -42,7 +42,7 @@ export function createBrowserCommands({state,workspace,dialog:openDialog,dialogF
     if(command==='aurora.ui.reloadpages')return reloadPages();
     if(command==='aurora.ui.invalidate'){
       const owner=args.owner??args[0];if(!String(owner??'').trim())throw new Error('缺少 owner');
-      return invalidateOwner(owner);
+      return invalidateOwner(owner,{allowAbsent:args.nodeCatalog==='true'});
     }
     if(command==='aurora.ui.reloadactions')return reloadActions();
     if(command==='aurora.ui.panelreload')return reloadPanels();

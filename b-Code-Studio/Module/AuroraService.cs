@@ -68,6 +68,19 @@ internal sealed class AuroraService : IDisposable
         // 模块装上、卸下、接入失败都要让模块管理页重取（1.29.1 起的约定，Web 上同样成立）。
         _subscriptions.Add(context.Subscribe("vulcan.module.changed", _ =>
             _web.Broadcast("aurora.ui.refreshdata", new Dictionary<string, string> { ["page"] = "modules" })));
+        _subscriptions.Add(context.Subscribe("vulcan.node.pages.changed", evt =>
+        {
+            if (evt.Source != "host" || !evt.Payload.TryGetProperty("domains", out var domains)
+                || domains.ValueKind != JsonValueKind.Array)
+                return;
+            foreach (var domain in domains.EnumerateArray())
+                if (domain.ValueKind == JsonValueKind.String && domain.GetString() is { Length: > 0 } owner)
+                    _web.Broadcast("aurora.ui.invalidate", new Dictionary<string, string>
+                    {
+                        ["owner"] = owner,
+                        ["nodeCatalog"] = "true",
+                    });
+        }));
 
         // 网页控制台每两秒拉一次日志。走 Execute 会把回执写回同一份日志，下一次又匹配到它。
         _web.QuietCommand = (text, cancellation) => bus.InvokeAsync(text, "AuroraWeb", cancellation);
