@@ -137,6 +137,38 @@ public sealed class ModuleLoadTests
     }
 
     [Fact]
+    public async Task OnlyAnExpiredBrowserSessionMarksTheForbiddenResponseForReconnect()
+    {
+        var executable = Path.Combine(RepositoryRoot(), "b-Code-Studio", "Module", "bin", "Release", "net8.0-windows", "web", "HistoryAurora.Web.exe");
+        using var web = new WebProcess(executable, new RecordingLog(), FreePort());
+        web.EnsureStarted();
+        Assert.True(await web.WaitReadyAsync(TimeSpan.FromSeconds(15)));
+        using var http = new HttpClient();
+
+        using var stale = new HttpRequestMessage(HttpMethod.Post, web.Url + "api/command")
+        {
+            Content = JsonContent.Create(new { text = "demo.item.update" }),
+        };
+        stale.Headers.Add("X-Aurora-Web", "1");
+        stale.Headers.Add("X-Aurora-Session", new string('A', 64));
+        using var expired = await http.SendAsync(stale);
+        Assert.Equal(HttpStatusCode.Forbidden, expired.StatusCode);
+        Assert.True(expired.Headers.TryGetValues("X-Aurora-Session-Expired", out var marker));
+        Assert.Equal("1", Assert.Single(marker!));
+
+        using var crossOrigin = new HttpRequestMessage(HttpMethod.Post, web.Url + "api/command")
+        {
+            Content = JsonContent.Create(new { text = "demo.item.update" }),
+        };
+        crossOrigin.Headers.Add("X-Aurora-Web", "1");
+        crossOrigin.Headers.Add("Origin", "https://different.invalid");
+        crossOrigin.Headers.Add("X-Aurora-Session", new string('A', 64));
+        using var denied = await http.SendAsync(crossOrigin);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.False(denied.Headers.Contains("X-Aurora-Session-Expired"));
+    }
+
+    [Fact]
     public async Task BrowserConfirmationIsBoundToTheOriginatingStream()
     {
         var executable = Path.Combine(RepositoryRoot(), "b-Code-Studio", "Module", "bin", "Release", "net8.0-windows", "web", "HistoryAurora.Web.exe");

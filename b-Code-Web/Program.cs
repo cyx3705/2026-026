@@ -216,7 +216,10 @@ app.MapPost("/api/command", async (HttpContext context, IHttpClientFactory facto
         }
         var browserSession = context.Request.Headers["X-Aurora-Session"].ToString();
         if (browserSession.Length > 0 && !channel.HasSession(browserSession))
-            return Results.StatusCode(403);
+        {
+            context.Response.Headers["X-Aurora-Session-Expired"] = "1";
+            return Results.Json(new { success = false, message = "Aurora 网页会话已失效，请重新连接。" }, statusCode: 403);
+        }
         if (parentCommands)
         {
             var result = await ParentLink.ExecuteCommandAsync(value.GetString()!, browserSession, context.RequestAborted);
