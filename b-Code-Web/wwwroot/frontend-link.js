@@ -70,7 +70,7 @@ export function connectFrontendLink({run,report=()=>{},win=globalThis,doc=global
       try {request=JSON.parse(event.data);}catch{return;}
       const replySession=session;
       let result;
-      try {result=pushedResult(request.command,await run(request.command,request.args??{}));}
+      try {result=pushedResult(request.command,await run(request.command,request.args??{},{broadcast:!request.id}));}
       catch(error){result={success:false,message:error?.message??String(error)};}
       if(request.id)await post('/api/events/reply',{id:request.id,session:replySession,result});
       else if(result.success===false)report(new Error(result.message));

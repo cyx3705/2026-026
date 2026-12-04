@@ -9,6 +9,15 @@ const base=process.env.AURORA_WEB_URL||'http://127.0.0.1:5280';
 async function fixture(browser) {
   const page=await browser.newPage({viewport:{width:1440,height:1000}}),calls=[],errors=[],mode={};
   page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(6000);
+  await page.addInitScript(()=>{
+    const listen=EventSource.prototype.addEventListener;
+    EventSource.prototype.addEventListener=function(type,handler,options){
+      if(type==='invoke')globalThis.broadcastRefresh=args=>handler.call(this,new MessageEvent('invoke',{
+        data:JSON.stringify({id:'',command:'aurora.ui.refreshdata',args}),
+      }));
+      return listen.call(this,type,handler,options);
+    };
+  });
   const input=(id,label)=>({kind:'textbox',id,label,value:'初值',commitAction:'demo.commit'});
   const panel=(widgets)=>({type:'panel',id:'Shared',text:'共享面板',rows:[{widgets}]});
   const table=(id,command)=>({type:'table',...(id?{id}:{}),columns:[{key:'id',title:'编号'}],dataSource:{command}});
@@ -50,7 +59,13 @@ test('REQ-WEB-034: refreshdata selects only data bindings, supports positional/c
     assert.equal(count('demo.rows'),rows+2);assert.equal(count('demo.anonymous'),anonymous+1);assert.equal(count('demo.options'),options);
     await command('aurora.ui.refreshdata node=RECORDS');
     assert.equal(count('demo.rows'),rows+3);assert.equal(count('demo.peer'),peer+1);
-    await command('aurora.ui.refreshdata page=missing');await page.locator('.console-log [data-origin=browser]').getByText(/没有匹配的取数节点/).waitFor();
+    const missing=page.locator('.console-log [data-origin=browser]').getByText(/没有匹配的取数节点/);
+    await page.evaluate(()=>globalThis.broadcastRefresh({page:'later'}));
+    assert.equal(await missing.count(),0);
+    assert.equal(count('demo.rows'),rows+3);
+    await page.evaluate(()=>globalThis.broadcastRefresh({page:'editor',node:'records'}));
+    assert.equal(count('demo.rows'),rows+4);
+    await command('aurora.ui.refreshdata page=missing');await missing.waitFor();
     assert.match(await page.locator('.console-log [data-origin=browser]').innerText(),/editor#Records/);
     await command('aurora.ui.refreshdata page=console');await page.locator('.console-log [data-origin=browser]').getByText(/没有匹配的取数节点/).waitFor();
     let enter,release;const entered=new Promise(resolve=>enter=resolve),promise=new Promise(resolve=>release=resolve);mode.gate={enter,promise};

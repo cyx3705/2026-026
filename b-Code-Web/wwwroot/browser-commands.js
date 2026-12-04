@@ -32,7 +32,7 @@ function panelReport(state,floats) {
 
 // UI actions are owned by the requesting browser; data commands use the host bridge.
 export function createBrowserCommands({state,workspace,dialog:openDialog,dialogFor,floatPage,floats,execute,invoke,reloadPages,invalidateOwner,reloadActions,reloadPanels,report:reportError,button:makeButton,setTheme,syncCatalog=()=>{}}) {
-  return async function browserCommand(command,args={},ownerDocument,trace=[],context) {
+  return async function browserCommand(command,args={},ownerDocument,trace=[],context,{broadcast=false}={}) {
     const dialog=dialogFor?dialogFor(ownerDocument,context):openDialog;
     const report=error=>reportError(error,ownerDocument),button=(text,handler)=>makeButton(text,handler,report);
     if(command==='aurora.ui.invoke'){
@@ -190,6 +190,8 @@ export function createBrowserCommands({state,workspace,dialog:openDialog,dialogF
       const page=args.page??args[0],node=args.node??args[1];
       const known=[...state.contexts].flatMap(context=>(context.dataBindings??[]).map(binding=>({...binding,page:context.pageId,owner:context.owner})));
       const targets=known.filter(binding=>(!String(page??'').trim()||sameId(binding.page,page))&&(!String(node??'').trim()||sameId(binding.node,node)));
+      // Broadcasts go to every browser, whose current scene may not mount the target.
+      if(!targets.length&&broadcast)return {success:true,message:'当前页面无需刷新',data:{count:0}};
       if(!targets.length)return {success:false,message:`没有匹配的取数节点。当前共 ${known.length} 处${known.length?': '+known.map(binding=>`${binding.page}#${binding.node}`).join(' / '):''}`};
       await Promise.all(targets.map(binding=>binding.refresh()));
       return {success:true,message:`已触发 ${targets.length} 处页面数据刷新`,data:{count:targets.length}};
