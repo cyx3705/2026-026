@@ -1,4 +1,8 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
+using System.Security.Cryptography;
+using HistoryAurora.Shell.Neutral.Commands;
 using HistoryVulcan.Core.Commands;
 using HistoryVulcan.Core.Logging;
 using HistoryVulcan.Core.Modules;
@@ -18,6 +22,13 @@ namespace HistoryAurora.Module;
 internal sealed class WebFrontend(SynchronizationContext uiContext, WebProcess web, IModuleLog log) : IFrontend
 {
     private static readonly TimeSpan ConfirmTimeout = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan RoutedConfirmTimeout = TimeSpan.FromSeconds(50);
+    private const string ConfirmationParameter = "confirmationrequest";
+    private const string ConfirmationSuffixPrefix = "\n[confirmationrequest=";
+
+    private readonly ConcurrentDictionary<string, BrowserConfirmation> _confirmations = new(StringComparer.Ordinal);
+
+    private sealed record BrowserConfirmation(string Session, long StartedAt, CancellationToken Cancellation);
 
     public SynchronizationContext UiContext { get; } = uiContext;
 
@@ -31,22 +42,78 @@ internal sealed class WebFrontend(SynchronizationContext uiContext, WebProcess w
         return null;
     }
 
+    internal async Task<CommandResult> ExecuteBrowserCommandAsync(ICommandBus bus, ShellCatalog catalog,
+        string text, string? session, CancellationToken cancellation)
+    {
+        const string source = "shell:AuroraWeb";
+        if (session is not { Length: 64 } || !session.All(char.IsAsciiHexDigit))
+            return await bus.ExecuteAsync(text, source, cancellation).ConfigureAwait(false);
+
+        ParsedCommand parsed;
+        try { parsed = CommandParser.Parse(text); }
+        catch (CommandSyntaxException)
+        {
+            // Keep command syntax errors on the usual bus path.
+            return await bus.ExecuteAsync(text, source, cancellation).ConfigureAwait(false);
+        }
+        if (!catalog.TryGet(parsed.Name, out var command)
+            || !command.Parameters.Any(parameter => parameter.Name == ConfirmationParameter))
+            return await bus.ExecuteAsync(text, source, cancellation).ConfigureAwait(false);
+
+        if (parsed.Named.ContainsKey(ConfirmationParameter))
+            return CommandResult.Fail("确认请求参数由发起网页自动设置。");
+
+        var request = RandomNumberGenerator.GetBytes(32);
+        var digest = Convert.ToHexString(SHA256.HashData(request));
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        if (!_confirmations.TryAdd(digest, new(session, Stopwatch.GetTimestamp(), lifetime.Token)))
+            return CommandResult.Fail("未能登记网页确认请求。");
+        try
+        {
+            return await bus.ExecuteAsync($"{text.TrimEnd()} {ConfirmationParameter}={Convert.ToHexString(request)}",
+                source, cancellation).ConfigureAwait(false);
+        }
+        finally
+        {
+            _confirmations.TryRemove(digest, out _);
+            lifetime.Cancel();
+        }
+    }
+
     public bool Confirm(string prompt)
     {
         var session = CurrentBrowserSession();
-        if (session is null || web.ClientCount == 0)
+        var duration = ConfirmTimeout;
+        var commandCancellation = CancellationToken.None;
+        var suffix = prompt.LastIndexOf(ConfirmationSuffixPrefix, StringComparison.Ordinal);
+        if (suffix >= 0 && prompt.EndsWith(']'))
+        {
+            // Node callbacks run outside the browser's Activity. A single pending request
+            // identifies the original session. Never route an expired or unknown callback.
+            var digest = prompt.AsSpan(suffix + ConfirmationSuffixPrefix.Length, prompt.Length - suffix - ConfirmationSuffixPrefix.Length - 1);
+            if (digest.Length != 64 || !_confirmations.TryRemove(digest.ToString(), out var request)
+                || (session != null && session != request.Session))
+                return false;
+            session = request.Session;
+            duration = RoutedConfirmTimeout - Stopwatch.GetElapsedTime(request.StartedAt);
+            commandCancellation = request.Cancellation;
+            prompt = prompt[..suffix];
+        }
+        if (session is null || web.ClientCount == 0 || duration <= TimeSpan.Zero || commandCancellation.IsCancellationRequested)
         {
             log.Log(ShellLogLevel.Warn, "aurora", "没有可用的发起网页，确认按拒绝处理。");
             return false;
         }
 
-        using var timeout = new CancellationTokenSource(ConfirmTimeout);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(commandCancellation);
+        timeout.CancelAfter(duration);
         var args = new Dictionary<string, string>
         {
             ["kind"] = "confirm",
             ["title"] = "确认",
             ["body"] = prompt,
-            ["timeout"] = "600",
+            ["timeout"] = Math.Ceiling(duration.TotalSeconds).ToString(CultureInfo.InvariantCulture),
+            ["defaultcancel"] = suffix >= 0 ? "true" : "false",
         };
         // 不能在调用线程上等一个需要它自己的续体：InvokeAsync 全程 ConfigureAwait(false)，这里阻塞安全。
         var result = Task.Run(() => web.InvokeAsync("aurora.ui.dialog", args, timeout.Token, session)).GetAwaiter().GetResult();

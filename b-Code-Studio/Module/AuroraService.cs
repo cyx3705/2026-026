@@ -95,15 +95,17 @@ internal sealed class AuroraService : IDisposable
 
         // 网页控制台每两秒拉一次日志。走 Execute 会把回执写回同一份日志，下一次又匹配到它。
         _web.QuietCommand = (text, cancellation) => bus.InvokeAsync(text, "AuroraWeb", cancellation);
+        var frontend = new WebFrontend(_uiContext, _web, context.Log);
         if (useParentCommands)
             _web.BrowserCommand = async (text, session, cancellation) =>
             {
                 using var activity = new Activity("HistoryAurora.BrowserCommand").Start();
                 if (session is { Length: 64 } && session.All(char.IsAsciiHexDigit))
                     activity.SetCustomProperty("OneHistory.Aurora.BrowserSession", session);
-                return await context.Bus.ExecuteAsync(text, "shell:AuroraWeb", cancellation).ConfigureAwait(false);
+                return await frontend.ExecuteBrowserCommandAsync(context.Bus, catalog, text, session, cancellation)
+                    .ConfigureAwait(false);
             };
-        _frontend = context.RegisterFrontend(new WebFrontend(_uiContext, _web, context.Log));
+        _frontend = context.RegisterFrontend(frontend);
         _web.EnsureStarted();
         if (!_web.WaitReadyAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult())
             throw new InvalidOperationException($"Aurora Web 未能在 {_web.Url} 开始监听，请查看 aurora.web 日志。");
