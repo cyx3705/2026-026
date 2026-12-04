@@ -70,11 +70,12 @@ public sealed class ModulesPageContractTests
     }
 
     [Fact]
-    public void SurfaceRowsShowCompactAndFullFromPortunus()
+    public void SurfaceRowsUseDianaModuleDefaultAndKeepExplicitModes()
     {
         using var document = JsonDocument.Parse("""
             {
               "global": "full",
+              "moduleDefault": "compact",
               "modules": [
                 { "Module": "Norma", "Mode": "compact", "Override": "compact" },
                 { "Module": "Usus", "Mode": "full", "Override": "inherit" }
@@ -89,7 +90,7 @@ public sealed class ModulesPageContractTests
         };
 
         var applied = HostedPageData.ApplySurfaceRows(rows, document.RootElement);
-        Assert.Equal(["精简", "完整", "完整"], applied.Select(row => row["surface"]));
+        Assert.Equal(["精简", "完整", "精简"], applied.Select(row => row["surface"]));
 
         applied = HostedPageData.ApplySurfaceRows(rows, null);
         Assert.All(applied, row => Assert.Equal("—", row["surface"]));
@@ -110,7 +111,7 @@ public sealed class ModulesPageContractTests
     }
 
     /// <summary>
-    /// 装着的模块按归属显示设备名；界面自己那一格是空的；
+    /// 装着的模块按归属显示设备名；界面也显示运行节点；
     /// 归属里有、本机没装上的模块留在表上，写成不装载或对端。
     /// </summary>
     [Fact]
@@ -131,7 +132,7 @@ public sealed class ModulesPageContractTests
 
         var rows = HostedPageData.ModuleRows([aurora, janus], placements, devices);
         Assert.Equal(["HistoryAurora", "HistoryJanus", "HistoryJuno"], rows.Select(row => row["module"]));
-        Assert.Equal(["", "本机", "不装载"], rows.Select(row => row["load"]));
+        Assert.Equal(["本机", "本机", "不装载"], rows.Select(row => row["load"]));
         Assert.StartsWith("（未在本机运行）", rows[2]["description"], StringComparison.Ordinal);
 
         placements =
@@ -164,6 +165,23 @@ public sealed class ModulesPageContractTests
         Assert.Equal(["HistoryAurora", "HistoryJuno", "Ratio"], rows.Select(row => row["module"]));
         Assert.Equal("不装载", rows.Single(row => row["module"] == "HistoryJuno")["load"]);
         Assert.StartsWith("（未在本机运行）", rows.Single(row => row["module"] == "Ratio")["description"], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ModuleRowsIncludeRemoteVersionsAndMarkOfflineDevices()
+    {
+        var aurora = new ModuleMeta("HistoryAurora", "前端", "", "2.3.9", false, "", 71);
+        NodeDeviceInfo[] devices = [new("cloud", "GreenCloud", "8.0.3", true, true),
+            new("desktop", "Desktop", "8.0.3", false, false)];
+        ModulePlacement[] placements = [new("HistoryAurora", null, false),
+            new("HistoryPortunus", "desktop", false), new("OldModule", null, false)];
+        NodeModuleInventory[] remote = [new("desktop", new("HistoryPortunus", "1.7.1", "网关", false))];
+
+        var rows = HostedPageData.ModuleRows([aurora], placements, devices, ["HistoryAurora"], remote);
+
+        Assert.Equal(["HistoryAurora", "HistoryPortunus"], rows.Select(row => row["module"]));
+        Assert.Equal(["GreenCloud", "Desktop（离线）"], rows.Select(row => row["load"]));
+        Assert.Equal("1.7.1", rows[1]["version"]);
     }
 
     [Fact]

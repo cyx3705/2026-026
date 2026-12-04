@@ -65,16 +65,22 @@ public static class ParentLink
     /// <summary>
     /// 请模块安静读取控制台。返回值是指令结果 JSON（success / message / data），不经过会写日志的执行通道。
     /// </summary>
-    public static async Task<JsonElement> ReadLogSnapshotAsync(string text, CancellationToken cancellation)
+    public static Task<JsonElement> ReadLogSnapshotAsync(string text, CancellationToken cancellation)
+        => RequestAsync("log.snapshot", text, null, cancellation);
+
+    public static Task<JsonElement> ExecuteCommandAsync(string text, string? session, CancellationToken cancellation)
+        => RequestAsync("browser.command", text, session, cancellation);
+
+    private static async Task<JsonElement> RequestAsync(string op, string text, string? session, CancellationToken cancellation)
     {
         var id = Guid.NewGuid().ToString("N");
         var waiter = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!Pending.TryAdd(id, waiter))
-            return Failure("日志读取标识冲突");
+            return Failure("命令请求标识冲突");
         try
         {
-            if (!Send(new { id, op = "log.snapshot", text }))
-                return Failure("Aurora 模块未连接，无法读取控制台日志");
+            if (!Send(new { id, op, text, session }))
+                return Failure("Aurora 模块未连接，无法执行命令");
             using var registration = cancellation.Register(() => waiter.TrySetCanceled(cancellation));
             return await waiter.Task.ConfigureAwait(false);
         }

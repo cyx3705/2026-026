@@ -33,14 +33,22 @@ export function renderConsole(target,model,hooks) {
   input.value=model.draft??'';
   const setInput=value=>{model.draft=value;input.value=value;hideCompletions();syncRunning();};
   function hideCompletions(){suggestions.hidden=true;input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');}
-  function complete(){
-    matches=commandCompletions(input.value,catalog(),model.domain);matchIndex=0;
+  function complete(load=true){
+    const draft=input.value;
+    matches=commandCompletions(draft,catalog(),model.domain);matchIndex=0;
     suggestions.replaceChildren(...matches.map((item,index)=>{
       const row=el('div',undefined,'console-completion');row.id=`${suggestions.id}-${index}`;row.setAttribute('role','option');
       row.append(el('span',item.text),el('small',item.summary));
       row.onpointerdown=e=>{e.preventDefault();setInput(item.value);input.focus();};return row;
     }));
     suggestions.hidden=!matches.length;input.setAttribute('aria-expanded',String(!!matches.length));highlight();
+    if(!load||!hooks.loadDetails)return;
+    const name=focusedCommand(draft,model.domain,catalog()).match(/^([^\s]+)\s/)?.[1]?.toLowerCase();
+    const descriptor=name&&catalog().find(item=>(item.commandName??item.name)?.toLowerCase()===name);
+    if(descriptor&&!Array.isArray(descriptor.parameters))
+      void hooks.loadDetails(descriptor).then(()=>{
+        if(!disposed&&input.value===draft&&input.ownerDocument.activeElement===input&&catalog().includes(descriptor))complete(false);
+      }).catch(()=>{});
   }
   function highlight(){
     [...suggestions.children].forEach((n,i)=>n.setAttribute('aria-selected',String(i===matchIndex)));

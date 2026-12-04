@@ -15,7 +15,7 @@ import {selectSource} from './source-picker.js';
 import {createDialogHost} from './dialog-host.js';
 import {allCommands,normalizeCatalogFilter,setCatalogFilter} from './catalog-model.js';
 import {createFloatHost} from './float-host.js';
-import {expectedOwner,moduleDomain,contractDomains,loadModuleActions,loadModulePages,readPageDescription,replaceOwnerPages} from './registration.js';
+import {expectedOwner,moduleDomain,contractDomains,loadModuleActions,loadModulePages,loadWebRegistration,readPageDescription,replaceOwnerPages,actionRefreshers} from './registration.js';
 import {renderContainer,renderText} from './node-layout.js';
 import {renderPopup,closePopup} from './popup.js';
 import {selectionRegistry} from './selection.js';
@@ -175,7 +175,11 @@ async function action(id, context, row = {}, additions = {}, selection = state.s
   if (context.generation === state.generation && context.bindingRevision===bindingRevision && state.actions.get(declaration.id)===declaration
     && state.contexts.has(context.pageContext??context) && unchanged && clear.every(({input,value}) => input.isConnected && input.value === value))
     for (const {input} of clear) input.setValue ? input.setValue('') : input.value = '';
-  if(!local&&state.contexts.has(context.pageContext??context))await Promise.all([...state.contexts].flatMap(current => current.refreshers.map(refresh => refresh())));
+  const origin=context.pageContext??context;
+  if(!local&&state.contexts.has(origin)){
+    const descriptor=state.catalog.find(item=>(item.commandName??item.name)?.toLowerCase()===declaration.command.toLowerCase());
+    await Promise.all(actionRefreshers(state.contexts,origin,declaration,descriptor,args).map(refresh=>refresh()));
+  }
 }
 function panel(node, context) {
   return renderPanel(node,context,{
@@ -271,6 +275,7 @@ async function renderPage(page, target, modal = null) {
     const view=renderConsole(target,state.consoleModel,{catalog:()=>state.catalog,execute:text=>execute(text,target.ownerDocument,[],context),invoke,report:pageReport(context),context,
       onResult:()=>{for(const view of state.consoleViews)view.paint();},
       setDomain:value=>{setCatalogFilter(state.consoleModel,'domain',value,state.catalog);syncCatalog();},
+      loadDetails:loadCommandDetails,
       logsAvailable:()=>state.catalog.some(c=>(c.commandName??c.name)==='aurora.log.snapshot')});
     state.consoleViews.add(view);
     context.disposers.push(()=>{view.dispose();state.consoleViews.delete(view);});context.refreshers.push(()=>view.refresh());state.contexts.add(context);
@@ -290,6 +295,16 @@ async function renderPage(page, target, modal = null) {
   context.mounted=true;
   await context.initialize();
 }
+const commandDetails=new WeakMap();
+function loadCommandDetails(descriptor) {
+  if(Array.isArray(descriptor.parameters))return Promise.resolve();
+  if(commandDetails.has(descriptor))return commandDetails.get(descriptor);
+  const request=invoke('vulcan.command.show',{name:descriptor.commandName??descriptor.name})
+    .then(detail=>{descriptor.parameters=detail.parameters??detail.command?.parameters??[];})
+    .catch(error=>{commandDetails.delete(descriptor);throw error;});
+  commandDetails.set(descriptor,request);
+  return request;
+}
 let connection=Promise.resolve(),pendingConnections=0;
 function enqueueRegistration(work) {
   pendingConnections++;setRunning($('reload'),true);
@@ -297,24 +312,27 @@ function enqueueRegistration(work) {
   connection=current.catch(()=>{});
   return current.finally(()=>{if(!--pendingConnections)setRunning($('reload'),false);});
 }
-function connect() {return enqueueRegistration(connectCore);}
-async function connectCore() {
+function connect(refresh=false) {return enqueueRegistration(()=>connectCore(refresh===true));}
+async function connectCore(refresh) {
   report('正在读取模块页面…');
   try {
-    const catalog = rowsOf(await invoke('vulcan.command.list'));
+    const snapshot=await loadWebRegistration(invoke,refresh);
+    const catalog=snapshot?.catalog??rowsOf(await invoke('vulcan.command.list'));
     const names = catalog.map(c => c.commandName ?? c.name);
-    const registry=await loadModuleActions(names,invoke),actions=new Map(registry.actions),localActions=new Map(),errors=[...registry.errors];
-    let pages=[];
-    for(const domain of contractDomains(names,'.ui.describe')) {
+    const registry=snapshot?.registry??await loadModuleActions(names,invoke),actions=new Map(registry.actions),localActions=new Map(),errors=[...registry.errors];
+    let pages=snapshot?.pages??[];
+    if(!snapshot)for(const domain of contractDomains(names,'.ui.describe')) {
       try {
         pages=replaceOwnerPages(pages,await loadModulePages(domain,invoke),expectedOwner(domain));
       }catch(error){errors.push(`${domain}.ui.describe：${error.message}`);}
     }
     if(names.includes('aurora.ui.data')) {
       try {
-        const response=await fetch('/api/frontend',{headers:{'X-Aurora-Web':'1'}});
-        if(!response.ok) throw new Error('无法读取 Aurora 原生页面描述');
-        const set=await readPageDescription(await response.json(),'HistoryAurora');
+        const set=snapshot?.native??await (async()=>{
+          const response=await fetch('/api/frontend',{headers:{'X-Aurora-Web':'1'}});
+          if(!response.ok) throw new Error('无法读取 Aurora 原生页面描述');
+          return readPageDescription(await response.json(),'HistoryAurora');
+        })();
         const required=new Set();
         const collect=node=>{ if(!node||typeof node!=='object')return; for(const [key,value] of Object.entries(node)) {
           if(['action','cellAction','cellEditAction'].includes(key)&&typeof value==='string')required.add(value);
@@ -322,7 +340,7 @@ async function connectCore() {
         }};
         set.pages.forEach(collect); required.add('preview.node');
         // 2.1.1: the module hands out the native pages' declarations; aurora.ui.actions now lists this page's own state.
-        const registry=rowsOf(await invoke('aurora.ui.hostedactions'));
+        const registry=snapshot?.native.actions??rowsOf(await invoke('aurora.ui.hostedactions'));
         const ownActions=[...required].map(id=>{const a=registry.find(a=>a.id===id); if(!a)throw new Error(`Aurora 缺少动作：${id}`); return a;});
         for(const p of set.pages) if(pages.some(page=>page.id===p.id)) throw new Error(`页面 id 冲突：${p.id}`);
         pages.push(...set.pages.map(p=>({...p,owner:set.owner})));
@@ -331,19 +349,18 @@ async function connectCore() {
     }
     pages.push({id:'console',title:'控制台',owner:'HistoryAurora',scene:'HistoryAurora',
       localConsole:true,placement:{side:'bottom',ratio:.3,visible:true}});
+    const historyRequest=names.includes('aurora.ui.data')?fetch('/api/layout-history',{headers:{'X-Aurora-Web':'1'}})
+      .then(response=>{if(!response.ok)throw new Error('无法读取桌面布局历史');return response.json();})
+      .catch(error=>{errors.push(error.message);return null;}):null;
     state.panelDefinitions=[];
     try {const panels=await loadPanelFiles(pages);pages.push(...panels.pages);state.panelDefinitions=panels.pages;errors.push(...panels.errors);}
     catch(error){errors.push(error.message);}
     Object.assign(state,{catalog,pages,actions,moduleActions:registry.actions,localActions});rebuildChannels();workspace.setPages(pages);
     errors.push(...state.channels.conflicts.map(entry=>entry.message));
-    if(names.includes('aurora.ui.data')) {
-      try {
-        const response=await fetch('/api/layout-history',{headers:{'X-Aurora-Web':'1'}});
-        if(!response.ok)throw new Error('无法读取桌面布局历史');
-        const history=await response.json();
-        errors.push(...workspace.restoreDesktopHistory(history));
-        errors.push(...(history.errors??[]));
-      } catch(error) { errors.push(error.message); }
+    const layoutHistory=await historyRequest;
+    if(layoutHistory) {
+      try {errors.push(...workspace.restoreDesktopHistory(layoutHistory),...(layoutHistory.errors??[]));}
+      catch(error){errors.push(error.message);}
     }
     const scenes = workspace.scenes;
     const initialScene=pages.some(page=>page.owner==='HistoryAurora'&&!page.localConsole)?'HistoryAurora':pages[0]?.scene||pages[0]?.owner;
@@ -439,7 +456,7 @@ function invalidateOwner(value,{allowAbsent=false}={}) {
     return {success:true,message:`已刷新 ${owner} · ${count} 个页面${errors.length?'；'+errors.join('；'):''}`,data:{owner,pages:count,errors}};
   });
 }
-$('reload').onclick = connect;
+$('reload').onclick = () => connect(true);
 function setTheme(mode) {
   const theme=mode==='toggle'||!mode ? (document.documentElement.dataset.theme==='dark'?'light':'dark') : mode;
   if(!['light','dark'].includes(theme))throw new Error('主题只能是 light、dark 或 toggle');

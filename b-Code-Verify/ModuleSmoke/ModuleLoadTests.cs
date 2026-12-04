@@ -114,6 +114,29 @@ public sealed class ModuleLoadTests
     }
 
     [Fact]
+    public async Task WebChildReleasesThePortWithAnActiveBrowserDuringHotReload()
+    {
+        var executable = Path.Combine(RepositoryRoot(), "b-Code-Studio", "Module", "bin", "Release", "net8.0-windows", "web", "HistoryAurora.Web.exe");
+        var port = FreePort();
+        using var old = new WebProcess(executable, new RecordingLog(), port);
+        old.EnsureStarted();
+        Assert.True(await old.WaitReadyAsync(TimeSpan.FromSeconds(15)));
+
+        using var browser = new HttpClient();
+        browser.DefaultRequestHeaders.Add("X-Aurora-Web", "1");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var events = await browser.GetAsync(old.Url + "api/events?client=hotreload01", HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        using var reader = new StreamReader(await events.Content.ReadAsStreamAsync(timeout.Token));
+        await ReadEventAsync(reader, "session", timeout.Token);
+
+        old.Dispose();
+        using var replacement = new WebProcess(executable, new RecordingLog(), port);
+        replacement.EnsureStarted();
+        Assert.True(await replacement.WaitReadyAsync(TimeSpan.FromSeconds(15)));
+        Assert.Contains("<html", await browser.GetStringAsync(replacement.Url, timeout.Token), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task BrowserConfirmationIsBoundToTheOriginatingStream()
     {
         var executable = Path.Combine(RepositoryRoot(), "b-Code-Studio", "Module", "bin", "Release", "net8.0-windows", "web", "HistoryAurora.Web.exe");

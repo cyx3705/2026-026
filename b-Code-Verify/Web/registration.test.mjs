@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {moduleDomain,expectedOwner,contractDomains,loadModuleActions,loadModulePages,replaceOwnerPages} from '../../b-Code-Web/wwwroot/registration.js';
+import {moduleDomain,expectedOwner,contractDomains,loadModuleActions,loadModulePages,replaceOwnerPages,loadWebRegistration,actionRefreshers} from '../../b-Code-Web/wwwroot/registration.js';
 const actions=(owner,items)=>({schemaVersion:1,owner,actions:items});
 const read=async(set,owner)=>set.actions.map(action=>({...action,owner}));
 
@@ -57,4 +57,41 @@ test('REQ-WEB-028/039: page loading delegates to the native reader, normalizes o
   assert.throws(()=>replaceOwnerPages(existing,[{id:'beta',owner:'HistoryAlpha'}],'HistoryAlpha'),/冲突/);
   await assert.rejects(loadModulePages('alpha',async()=>raw,async()=>{throw new Error('原生解析拒绝描述');}),/原生解析拒绝/);
   assert.deepEqual(existing,[{id:'alpha',owner:'HistoryAlpha'},{id:'beta',owner:'HistoryBeta'}]);
+});
+
+
+test('registration snapshot keeps per-owner actions and does not make browser validation round trips',async()=>{
+  const load=await loadWebRegistration(async(name,args)=>{
+    assert.equal(name,'aurora.ui.registration');
+    assert.deepEqual(args,{refresh:'true'});
+    return {schemaVersion:1,catalog:[{commandName:'janus.ui.data'}],modules:[
+      {domain:'janus',errors:[],actions:[{id:'janus.refresh',command:'janus.ui.data'}],
+        pages:[{id:'overview',scene:'HistoryJanus',placement:{side:'left'},content:{type:'text',text:'Projects'}}]},
+      {domain:'offline',errors:['offline.ui.describe：节点离线']},
+    ],native:{pages:[],actions:[]}};
+  },true);
+  assert.equal(load.registry.actions.get('janus.refresh').owner,'HistoryJanus');
+  assert.equal(load.pages[0].owner,'HistoryJanus');
+  assert.deepEqual(load.registry.errors,['offline.ui.describe：节点离线']);
+});
+
+test('older hosts fall back to loading their individual page descriptions',async()=>{
+  assert.equal(await loadWebRegistration(async()=>{throw new Error('未知指令：aurora.ui.registration');}),null);
+  assert.equal(await loadWebRegistration(async()=>({schemaVersion:1,owner:'HistoryAlpha',pages:[]})),null);
+  await assert.rejects(loadWebRegistration(async()=>({schemaVersion:2,catalog:[]})),/无法读取页面登记快照/);
+});
+
+test('read-only reports skip table reload and explicit fetch refreshes its matching view',()=>{
+  const refresh=()=>{};
+  const other=()=>{};
+  const projectView={owner:'HistoryJanus',refreshers:[refresh,other],dataBindings:[
+    {source:{command:'janus.ui.data',args:{view:'projects'}},refresh},
+    {source:{command:'janus.ui.data',args:{view:'history'}},refresh:other},
+  ]};
+  const unrelated={owner:'HistoryMinerva',refreshers:[other]};
+  const action={command:'janus.ui.data',owner:'HistoryJanus'};
+  const contexts=[projectView,unrelated],metadata={readonly:true,domain:'janus'};
+  assert.equal(actionRefreshers(contexts,projectView,action,metadata,{}).length,0);
+  assert.equal(actionRefreshers(contexts,projectView,action,metadata,{view:'projects',refresh:'true'}).length,1);
+  assert.deepEqual(actionRefreshers(contexts,projectView,action,{readonly:false,domain:'janus'},{}),[refresh,other]);
 });

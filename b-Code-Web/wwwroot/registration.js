@@ -42,7 +42,9 @@ async function readDescription(kind,description,owner) {
   return result.description;
 }
 export async function readPageDescription(description,owner) {
-  const set=await readDescription('page',description,owner);
+  return normalizePages(await readDescription('page',description,owner));
+}
+function normalizePages(set) {
   for(const page of set.pages){
     validateNodeTree(page.content,`${page.id}.content`);
     const side=page.placement.side?.toLowerCase();
@@ -54,6 +56,58 @@ export async function loadModulePages(domain,invoke,read=readPageDescription) {
   const owner=expectedOwner(domain),set=await read(await invoke(`${domain}.ui.describe`),owner);
   return set.pages.map(page=>({...page,owner,...(page.scene?{scene:owner}:{})}));
 }
+// Native validation is already done by the node that produced the snapshot.
+export async function loadWebRegistration(invoke,refresh=false) {
+  let value;
+  try { value=await invoke('aurora.ui.registration',refresh?{refresh:'true'}:{}); }
+  catch(error) {
+    if(/未知指令|command not found|unknown command/i.test(error.message))return null;
+    throw error;
+  }
+  if(!value||!Object.hasOwn(value,'catalog'))return null;
+  if(value.schemaVersion!==1||!Array.isArray(value.catalog)||!Array.isArray(value.modules)
+    ||!Array.isArray(value.native?.pages)||!Array.isArray(value.native?.actions))
+    throw new Error('无法读取页面登记快照');
+  const actions=new Map(),errors=[];
+  let pages=[],asked=0;
+  for(const group of value.modules) {
+    const owner=expectedOwner(group.domain);
+    errors.push(...group.errors);
+    if(group.actions) {
+      asked++;
+      try {
+        for(const action of group.actions)commandText(action.command,action.args??{});
+        for(const action of group.actions) {
+          if(actions.has(action.id)){errors.push(`动作 id 冲突：${action.id}（保留 ${actions.get(action.id).owner}）`);continue;}
+          actions.set(action.id,{...action,owner});
+        }
+      }catch(error){errors.push(`${group.domain}.ui.actions：${error.message}`);}
+    }
+    if(group.pages) {
+      try {
+        const normalized=normalizePages({pages:group.pages});
+        pages=replaceOwnerPages(pages,normalized.pages.map(page=>({...page,owner,...(page.scene?{scene:owner}:{})})),owner);
+      }catch(error){errors.push(`${group.domain}.ui.describe：${error.message}`);}
+    }
+  }
+  return {catalog:value.catalog,pages,native:normalizePages({...value.native,owner:'HistoryAurora'}),registry:{actions,errors,asked}};
+}
+
+export function actionRefreshers(contexts,origin,declaration,descriptor,args) {
+  if(!descriptor)return [...contexts].flatMap(context=>context.refreshers);
+  const force=same(args.refresh,'true');
+  if(descriptor.readonly===true&&!force)return [];
+  const owners=new Set([origin.owner,declaration.owner,descriptor.sourceDetail,
+    descriptor.domain?expectedOwner(descriptor.domain):null].filter(Boolean).map(value=>value.toLowerCase()));
+  const relevant=[...contexts].filter(context=>owners.has(context.owner?.toLowerCase()));
+  if(force) {
+    const matching=relevant.flatMap(context=>context.dataBindings??[]).filter(binding=>
+      same(binding.source?.command,declaration.command)&&(!args.view||same(binding.source.args?.view,args.view)));
+    if(matching.length)return matching.map(binding=>()=>binding.refresh());
+  }
+  return relevant.flatMap(context=>context.refreshers);
+}
+
 export function replaceOwnerPages(current,incoming,owner) {
   const retained=current.filter(page=>!same(page.owner,owner));
   for(const page of incoming)if(retained.some(old=>same(old.id,page.id)))throw new Error(`页面 id 冲突：${page.id}`);

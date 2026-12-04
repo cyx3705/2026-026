@@ -23,18 +23,21 @@ internal sealed class WebProcess : IDisposable
     internal const string Prefix = "@aurora ";
     internal const int DefaultPort = 5280;
 
+    private static readonly JsonSerializerOptions BrowserReplyJson = new(JsonSerializerDefaults.Web);
     private readonly string _executable;
     private readonly IModuleLog _log;
+    private readonly bool _useParentCommands;
     private readonly object _gate = new();
     private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonElement>> _waiting = new(StringComparer.Ordinal);
     private Process? _process;
     private TaskCompletionSource<bool> _ready = NewReady();
     private bool _disposed;
 
-    public WebProcess(string executable, IModuleLog log, int port = DefaultPort)
+    public WebProcess(string executable, IModuleLog log, int port = DefaultPort, bool useParentCommands = false)
     {
         _executable = executable;
         _log = log;
+        _useParentCommands = useParentCommands;
         Port = port;
         Url = $"http://127.0.0.1:{port}/";
     }
@@ -53,6 +56,7 @@ internal sealed class WebProcess : IDisposable
 
     /// <summary>网页拉取控制台时的安静执行。不设置时回失败，不改走会写日志的通道。</summary>
     internal Func<string, CancellationToken, Task<CommandResult>>? QuietCommand { get; set; }
+    internal Func<string, string?, CancellationToken, Task<CommandResult>>? BrowserCommand { get; set; }
 
     /// <summary>等到至少一个网页连上推送通道；超时返回 false。</summary>
     public async Task<bool> WaitClientAsync(TimeSpan timeout)
@@ -87,12 +91,16 @@ internal sealed class WebProcess : IDisposable
             if (!File.Exists(_executable))
             {
                 _log.Log(ShellLogLevel.Error, "aurora.web", $"找不到 Aurora Web：{_executable}");
+                _ready.TrySetResult(false);
                 return;
             }
 
+            _process?.Dispose();
+            _process = null;
             _ready = NewReady();
             ClientCount = 0;
-            var start = new ProcessStartInfo(_executable)
+            var managed = Path.GetExtension(_executable).Equals(".dll", StringComparison.OrdinalIgnoreCase);
+            var start = new ProcessStartInfo(managed ? "dotnet" : _executable)
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -104,21 +112,34 @@ internal sealed class WebProcess : IDisposable
                 StandardErrorEncoding = Encoding.UTF8,
                 WorkingDirectory = Path.GetDirectoryName(_executable)!,
             };
+            if (managed)
+                start.ArgumentList.Add(_executable);
             start.ArgumentList.Add("--parent-stdio");
+            if (_useParentCommands)
+                start.ArgumentList.Add("--parent-commands");
             start.ArgumentList.Add("--port");
             start.ArgumentList.Add(Port.ToString(System.Globalization.CultureInfo.InvariantCulture));
             var process = new Process { StartInfo = start, EnableRaisingEvents = true };
-            process.OutputDataReceived += (_, e) => OnLine(e.Data);
+            process.OutputDataReceived += (_, e) => OnLine(process, e.Data);
             process.ErrorDataReceived += (_, e) =>
             {
                 if (!string.IsNullOrWhiteSpace(e.Data))
                     _log.Log(ShellLogLevel.Warn, "aurora.web", e.Data);
             };
             process.Exited += (_, _) => OnExited(process);
-            process.Start();
+            try
+            {
+                process.Start();
+            }
+            catch
+            {
+                process.Dispose();
+                throw;
+            }
+            // Own the child before starting the pumps, so a partial startup can still be retired.
+            _process = process;
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
-            _process = process;
             _log.Log(ShellLogLevel.Info, "aurora.web", $"Aurora Web 已启动（进程 {process.Id}）：{Url}");
         }
     }
@@ -191,6 +212,8 @@ internal sealed class WebProcess : IDisposable
             _disposed = true;
             process = _process;
             _process = null;
+            _ready.TrySetResult(false);
+            ClientCount = 0;
         }
 
         FailAll("Aurora 模块已卸载");
@@ -198,13 +221,18 @@ internal sealed class WebProcess : IDisposable
             return;
         try
         {
-            // 关 stdin 是正常退出信号；等不到再强杀，免得旧进程占着端口挡住下一轮装载。
-            process.StandardInput.Close();
-            if (!process.WaitForExit(3000))
-                process.Kill(entireProcessTree: true);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
-        {
+            try { process.StandardInput.Close(); }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException)
+            {
+                // A broken pipe must not skip the exit check.
+            }
+            if (process.WaitForExit(3000))
+                return;
+
+            try { process.Kill(entireProcessTree: true); }
+            catch (InvalidOperationException) when (process.HasExited) { }
+            if (!process.WaitForExit(5000))
+                throw new InvalidOperationException($"Aurora Web 进程 {process.Id} 未退出，端口 {Port} 可能仍被占用。");
         }
         finally
         {
@@ -214,16 +242,13 @@ internal sealed class WebProcess : IDisposable
 
     private bool Send(object message)
     {
-        Process? process;
-        lock (_gate)
-            process = _process;
-        if (process is not { HasExited: false })
-            return false;
+        var line = JsonSerializer.Serialize(message);
         try
         {
-            var line = JsonSerializer.Serialize(message);
             lock (_gate)
             {
+                if (_process is not { HasExited: false } process)
+                    return false;
                 process.StandardInput.WriteLine(line);
                 process.StandardInput.Flush();
             }
@@ -235,10 +260,13 @@ internal sealed class WebProcess : IDisposable
         }
     }
 
-    private void OnLine(string? line)
+    private void OnLine(Process process, string? line)
     {
         if (line == null || !line.StartsWith(Prefix, StringComparison.Ordinal))
             return;
+        lock (_gate)
+            if (!ReferenceEquals(_process, process))
+                return;
         try
         {
             using var document = JsonDocument.Parse(line.AsMemory(Prefix.Length));
@@ -249,7 +277,8 @@ internal sealed class WebProcess : IDisposable
                 {
                     case "ready":
                         lock (_gate)
-                            _ready.TrySetResult(true);
+                            if (ReferenceEquals(_process, process))
+                                _ready.TrySetResult(true);
                         break;
                     case "clients" when root.TryGetProperty("count", out var count) && count.TryGetInt32(out var value):
                         ClientCount = value;
@@ -260,13 +289,19 @@ internal sealed class WebProcess : IDisposable
                 }
                 return;
             }
-            if (root.TryGetProperty("op", out var operation) && operation.GetString() == "log.snapshot")
+            if (root.TryGetProperty("op", out var operation) && operation.GetString() is "log.snapshot" or "browser.command")
             {
                 var requestId = root.TryGetProperty("id", out var requestIdValue) ? requestIdValue.GetString() : null;
                 var text = root.TryGetProperty("text", out var textValue) && textValue.ValueKind == JsonValueKind.String
                     ? textValue.GetString() ?? ""
                     : "";
-                _ = ReplyLogSnapshotAsync(requestId, text);
+                var session = root.TryGetProperty("session", out var sessionValue) && sessionValue.ValueKind == JsonValueKind.String
+                    ? sessionValue.GetString() : null;
+                // Requests from this child are new browser calls, even if a node command started the child.
+                ThreadPool.UnsafeQueueUserWorkItem(
+                    request => _ = request.Web.ReplyBrowserAsync(request.Id, request.Text, request.Session, request.Quiet),
+                    (Web: this, Id: requestId, Text: text, Session: session, Quiet: operation.GetString() == "log.snapshot"),
+                    preferLocal: false);
                 return;
             }
             if (root.TryGetProperty("id", out var id) && id.GetString() is { } key
@@ -280,29 +315,27 @@ internal sealed class WebProcess : IDisposable
         }
     }
 
-    private async Task ReplyLogSnapshotAsync(string? id, string text)
+    private async Task ReplyBrowserAsync(string? id, string text, string? session, bool quiet)
     {
-        CommandResult result;
-        var reader = QuietCommand;
-        if (reader == null)
-            result = CommandResult.Fail("Aurora Web 的日志读取还没接上");
-        else
-        {
-            try
-            {
-                result = await reader(text, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                result = CommandResult.Fail("读取控制台日志失败: " + ex.GetType().Name);
-            }
-        }
         if (id == null)
             return;
+        CommandResult result;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        try
+        {
+            var operation = quiet ? QuietCommand?.Invoke(text, timeout.Token)
+                : BrowserCommand?.Invoke(text, session, timeout.Token);
+            result = operation is null ? CommandResult.Fail("此 Aurora 进程未启用该命令通道")
+                : await operation.ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            result = CommandResult.Fail("Aurora 命令请求失败: " + ex.GetType().Name);
+        }
         Send(new
         {
             id,
-            result = new { success = result.Success, message = result.Message, data = result.Data },
+            result = JsonSerializer.SerializeToElement(result, BrowserReplyJson),
         });
     }
 
@@ -314,10 +347,9 @@ internal sealed class WebProcess : IDisposable
                 return;
             _ready.TrySetResult(false);
             ClientCount = 0;
-        }
-        FailAll("Aurora Web 已退出");
-        if (!_disposed)
+            FailAll("Aurora Web 已退出");
             _log.Log(ShellLogLevel.Error, "aurora.web", $"Aurora Web 意外退出（代码 {SafeExitCode(process)}）；下次需要时会重新启动");
+        }
     }
 
     private void FailAll(string reason)

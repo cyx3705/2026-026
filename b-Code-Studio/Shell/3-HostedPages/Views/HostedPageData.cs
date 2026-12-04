@@ -696,12 +696,13 @@ internal static class HostedPageData
             return CommandResult.Fail(result.Message);
 
         var devices = await bus.ExecuteAsync("vulcan.node.devices", "UI").ConfigureAwait(true);
-        var catalog = devices.Success && CommandResultData.TryRead<NodeDeviceCatalog>(devices.Data, out var parsed)
-            ? parsed
-            : new NodeDeviceCatalog([], []);
-        var rows = ModuleRows(snapshot.Modules, catalog.Placements, catalog.Devices, catalog.Installed);
+        if (!devices.Success)
+            return CommandResult.Fail("设备目录读取失败：" + FirstLine(devices.Message));
+        if (!CommandResultData.TryRead<NodeDeviceCatalog>(devices.Data, out var catalog))
+            return CommandResult.Fail("设备目录返回了无法识别的数据");
+        var rows = ModuleRows(snapshot.Modules, catalog.Placements, catalog.Devices, catalog.Installed, catalog.Modules);
 
-        // 列法由 Portunus 管：取它当前的全局值与模块覆盖，失败就给「—」，不影响模块行本身。
+        // 从 Diana 读取模块覆盖及默认设置，取不到时保留模块行。
         var surfaces = await bus.ExecuteAsync("diana.surface", "UI").ConfigureAwait(true);
         JsonElement? payload = null;
         if (surfaces.Success && surfaces.Data is not null)
@@ -719,7 +720,7 @@ internal static class HostedPageData
         return Rows(ApplySurfaceRows(rows, payload));
     }
 
-    /// <summary>把 Portunus 的列法状态并进模块行：compact 显示「精简」，其余显示「完整」。</summary>
+    /// <summary>把 Diana 的列法状态并进模块行，缺少单项时按模块默认和全局设置继承。</summary>
     internal static List<Dictionary<string, string>> ApplySurfaceRows(
         List<Dictionary<string, string>> rows, JsonElement? payload)
     {
@@ -729,7 +730,7 @@ internal static class HostedPageData
         if (payload is not { ValueKind: JsonValueKind.Object } data)
             return rows;
 
-        var global = Text(data, "global") ?? "full";
+        var defaultMode = Text(data, "moduleDefault") ?? Text(data, "global") ?? "full";
         var modes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (TryRead(data, "modules", out var modules) && modules.ValueKind == JsonValueKind.Array)
         {
@@ -746,7 +747,7 @@ internal static class HostedPageData
         {
             var mode = modes.TryGetValue(row.TryGetValue("module", out var module) ? module : "", out var found)
                 ? found
-                : global;
+                : defaultMode;
             row["surface"] = mode.Equals("compact", StringComparison.OrdinalIgnoreCase) ? "精简" : "完整";
         }
 
@@ -777,32 +778,40 @@ internal static class HostedPageData
             : null;
 
     /// <summary>
-    /// 模块页的行。装载列写当前设备：本机、对端或不装载。界面自己那一格留空。
-    /// 行来自模块区扫描（<paramref name="installed"/>）加已装载模块：包在、本机没装上的模块留在表上，方便改回本机或继续不装载。
-    /// 归属账本只填装载列——它只增不减，卸掉的模块还留着记录，不能拿来决定有哪些行（DEC-079）。
+    /// 模块页合并本机已装载模块、节点同步的运行目录和本机模块区。
+    /// 归属账本决定装载位置，模块卸载后保留的历史不会单独生成一行（DEC-079）。
     /// 旧宿主不给 installed（null）时退回旧行为：归属里出现过的都列出。
     /// </summary>
     internal static List<Dictionary<string, string>> ModuleRows(
         IReadOnlyList<ModuleMeta> loaded,
         IReadOnlyList<ModulePlacement> placements,
         IReadOnlyList<NodeDeviceInfo> devices,
-        IReadOnlyList<string>? installed = null)
+        IReadOnlyList<string>? installed = null,
+        IReadOnlyList<NodeModuleInventory>? remote = null)
     {
         var placementByModule = placements
             .GroupBy(item => item.Module, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
-        var labelById = devices.ToDictionary(device => device.Id, device => device.Label, StringComparer.OrdinalIgnoreCase);
+        var devicesById = devices.ToDictionary(device => device.Id, StringComparer.OrdinalIgnoreCase);
+        var localId = devices.FirstOrDefault(device => device.Self)?.Id;
 
         var rows = loaded
-            .Select(module => new ModuleRow(module.ModuleName, module.Version, module.Description, LoadLabel(module.ModuleName, true)))
+            .Select(module => new ModuleRow(module.ModuleName, module.Version, module.Description,
+                LoadLabel(module.ModuleName, module.Attached ? localId ?? "local" : null)))
             .ToList();
         var known = new HashSet<string>(rows.Select(row => row.Module), StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in remote ?? [])
+        {
+            var module = entry.Module;
+            if (known.Add(module.Name))
+                rows.Add(new ModuleRow(module.Name, module.Version, module.Description, LoadLabel(module.Name, entry.NodeId)));
+        }
         var candidates = installed ?? placements.Select(placement => placement.Module).ToList();
         foreach (var module in candidates)
         {
             if (!known.Add(module) || module.Equals(SelfModule, StringComparison.OrdinalIgnoreCase))
                 continue;
-            rows.Add(new ModuleRow(module, "", "（未在本机运行）", LoadLabel(module, false)));
+            rows.Add(new ModuleRow(module, "", "（未在本机运行）", LoadLabel(module, null)));
         }
 
         return rows
@@ -816,21 +825,21 @@ internal static class HostedPageData
             })
             .ToList();
 
-        string LoadLabel(string moduleName, bool loadedHere)
+        string LoadLabel(string moduleName, string? runningNode)
         {
-            if (moduleName.Equals(SelfModule, StringComparison.OrdinalIgnoreCase))
-                return "";
-            if (!placementByModule.TryGetValue(moduleName, out var placement))
-                return loadedHere ? "本机" : "不装载";
-            if (placement.Conflict)
-                return "冲突";
-            if (string.IsNullOrEmpty(placement.OwnerNodeId))
+            var nodeId = runningNode;
+            if (!moduleName.Equals(SelfModule, StringComparison.OrdinalIgnoreCase)
+                && placementByModule.TryGetValue(moduleName, out var placement))
+            {
+                if (placement.Conflict)
+                    return "冲突";
+                nodeId = placement.OwnerNodeId;
+            }
+            if (string.IsNullOrEmpty(nodeId))
                 return "不装载";
-            if (labelById.TryGetValue(placement.OwnerNodeId, out var label))
-                return label;
-            return string.Equals(placement.OwnerNodeId, "local", StringComparison.OrdinalIgnoreCase) || loadedHere
-                ? "本机"
-                : "对端";
+            if (devicesById.TryGetValue(nodeId, out var device))
+                return device.Connected ? device.Label : device.Label + "（离线）";
+            return string.Equals(nodeId, "local", StringComparison.OrdinalIgnoreCase) ? "本机" : "对端";
         }
     }
 

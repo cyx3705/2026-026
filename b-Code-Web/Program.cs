@@ -10,6 +10,7 @@ var port = args.SkipWhile(arg => arg != "--port").Skip(1).Select(text => int.Try
 var url = $"http://127.0.0.1:{(port == 0 ? 5280 : port)}";
 builder.WebHost.UseUrls(url);
 var parentMode = ParentLink.Requested(args);
+var parentCommands = parentMode && args.Contains("--parent-commands", StringComparer.Ordinal);
 if (parentMode)
     builder.Logging.ClearProviders();   // stdout belongs to the module protocol (REQ-WEB-041).
 builder.Services.AddHttpClient("portunus", client => client.Timeout = TimeSpan.FromMinutes(5));
@@ -64,7 +65,8 @@ app.MapGet("/api/events", async (HttpContext context) =>
         context.Response.StatusCode = 400;
         return;
     }
-    await channel.StreamAsync(context, id, kind, kind == "shell" ? context.Request.Query["launch"].ToString() : "");
+    await channel.StreamAsync(context, id, kind, kind == "shell" ? context.Request.Query["launch"].ToString() : "",
+        app.Lifetime.ApplicationStopping);
 });
 app.MapPost("/api/events/active", async (HttpContext context) =>
 {
@@ -212,6 +214,14 @@ app.MapPost("/api/command", async (HttpContext context, IHttpClientFactory facto
             var snapshot = await ParentLink.ReadLogSnapshotAsync(value.GetString()!, context.RequestAborted);
             return Results.Content(snapshot.GetRawText(), "application/json");
         }
+        var browserSession = context.Request.Headers["X-Aurora-Session"].ToString();
+        if (browserSession.Length > 0 && !channel.HasSession(browserSession))
+            return Results.StatusCode(403);
+        if (parentCommands)
+        {
+            var result = await ParentLink.ExecuteCommandAsync(value.GetString()!, browserSession, context.RequestAborted);
+            return Results.Content(result.GetRawText(), "application/json");
+        }
         // Read on every request: Portunus rotates both port and token after restarting.
         var endpointPath = Path.Combine(dataRoot, "ModuleData", "HistoryPortunus", "endpoint.json");
         using var endpoint = JsonDocument.Parse(await File.ReadAllTextAsync(endpointPath, context.RequestAborted));
@@ -221,13 +231,8 @@ app.MapPost("/api/command", async (HttpContext context, IHttpClientFactory facto
             endpoint.RootElement.GetProperty("accessToken").GetString());
         request.Headers.Add("X-HistoryVulcan-Client", "Shell");
         request.Headers.Add("X-Client-Name", "AuroraWeb");
-        var browserSession = context.Request.Headers["X-Aurora-Session"].ToString();
         if (browserSession.Length > 0)
-        {
-            if (!channel.HasSession(browserSession))
-                return Results.StatusCode(403);
             request.Headers.Add("X-HistoryVulcan-Aurora-Session", browserSession);
-        }
         request.Content = JsonContent.Create(new { text = value.GetString() });
         using var response = await factory.CreateClient("portunus").SendAsync(request, context.RequestAborted);
         var body = await response.Content.ReadAsStringAsync(context.RequestAborted);

@@ -43,8 +43,11 @@ public sealed class FrontendChannel
     public event Action<string>? ShellSeen;
 
     /// <summary>SSE 长连接：登记网页，持续写出推送，直到网页断开。</summary>
-    public async Task StreamAsync(HttpContext context, string id, string kind, string launch = "")
+    public async Task StreamAsync(HttpContext context, string id, string kind, string launch = "",
+        CancellationToken stopping = default)
     {
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, stopping);
+        var cancellation = lifetime.Token;
         if (kind == "shell" && !string.IsNullOrWhiteSpace(launch))
             ShellSeen?.Invoke(launch);
         var client = new Client(id, kind) { ActiveStamp = Interlocked.Increment(ref _clock) };
@@ -58,29 +61,29 @@ public sealed class FrontendChannel
         context.Response.Headers["X-Accel-Buffering"] = "no";
         try
         {
-            await context.Response.WriteAsync(": connected\n\n", context.RequestAborted);
+            await context.Response.WriteAsync(": connected\n\n", cancellation);
             var session = JsonSerializer.Serialize(new { token = client.Session });
-            await context.Response.WriteAsync($"event: session\ndata: {session}\n\n", context.RequestAborted);
-            await context.Response.Body.FlushAsync(context.RequestAborted);
+            await context.Response.WriteAsync($"event: session\ndata: {session}\n\n", cancellation);
+            await context.Response.Body.FlushAsync(cancellation);
             using var heartbeat = new PeriodicTimer(TimeSpan.FromSeconds(20));
-            var beat = heartbeat.WaitForNextTickAsync(context.RequestAborted).AsTask();
-            while (!context.RequestAborted.IsCancellationRequested)
+            var beat = heartbeat.WaitForNextTickAsync(cancellation).AsTask();
+            while (!cancellation.IsCancellationRequested)
             {
-                var read = client.Outbox.Reader.WaitToReadAsync(context.RequestAborted).AsTask();
+                var read = client.Outbox.Reader.WaitToReadAsync(cancellation).AsTask();
                 var done = await Task.WhenAny(read, beat);
                 if (done == beat)
                 {
                     await beat;
-                    await context.Response.WriteAsync(": ping\n\n", context.RequestAborted);
-                    await context.Response.Body.FlushAsync(context.RequestAborted);
-                    beat = heartbeat.WaitForNextTickAsync(context.RequestAborted).AsTask();
+                    await context.Response.WriteAsync(": ping\n\n", cancellation);
+                    await context.Response.Body.FlushAsync(cancellation);
+                    beat = heartbeat.WaitForNextTickAsync(cancellation).AsTask();
                     continue;
                 }
                 if (!await read)
                     break;
                 while (client.Outbox.Reader.TryRead(out var frame))
-                    await context.Response.WriteAsync(frame, context.RequestAborted);
-                await context.Response.Body.FlushAsync(context.RequestAborted);
+                    await context.Response.WriteAsync(frame, cancellation);
+                await context.Response.Body.FlushAsync(cancellation);
             }
         }
         catch (OperationCanceledException)

@@ -54,7 +54,7 @@ export function bindSnapshot(node,element,context,hooks,{rows,transform,onData,o
   context.followers.push(()=>{let key;try{key=resolve().key;}catch{key=undefined;}if(key!==sourceKey)void refresh();});
   context.disposers.push(()=>{disposed=true;invalidate();clearTimeout(timer);observer.disconnect();});
   if(node.id)context.tables.set(node.id,{refresh});
-  (context.dataBindings??=[]).push({node:node.id??'',refresh});
+  (context.dataBindings??=[]).push({node:node.id??'',source:node.dataSource,refresh});
   return {refresh};
 }
 export function validateChatRows(rows) {

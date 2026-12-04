@@ -42,6 +42,7 @@ internal static class AuroraCommands
         RegisterRequests(table, services.Requests);
         RegisterApp(table, services);
         RegisterHostedActions(table);
+        WebRegistration.Register(table, services.Bus.Host);
         ComponentGalleryCommands.Register(table);
         HostedPageData.Register(table, new HostedPageData.Sources
         {

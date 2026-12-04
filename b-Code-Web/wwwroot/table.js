@@ -381,7 +381,7 @@ export async function renderTable(node, context, hooks) {
   });
   showActionIssues();
   if (node.id) context.tables.set(node.id, {selected:() => selected,refresh});
-  (context.dataBindings??=[]).push({node:node.id??'',refresh});
+  (context.dataBindings??=[]).push({node:node.id??'',source:node.dataSource,refresh});
   const reveal=()=>{if(pendingVisible&&isVisible(box))return refresh();};
   (context.revealers??=[]).push(()=>{viewport.schedule();return reveal();});
   const observer = new ResizeObserver(() => {
