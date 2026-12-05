@@ -1,4 +1,5 @@
 import {el,button} from './dom.js';
+import {moveModule} from './service-handoff.js';
 
 function field(text,input) {
   const label=el('label',undefined,'device-manager-field');
@@ -86,7 +87,9 @@ export function openDeviceManager({dialog,invoke,refresh}) {
     if(busy)return;
     busy=true;controls.disabled=true;feedback(message);
     try {
-      feedback(await operation());
+      const message=await operation();
+      if(message===undefined)return;
+      feedback(message);
       await load();
     } catch(error) {
       feedback(error.message,true);
@@ -97,7 +100,9 @@ export function openDeviceManager({dialog,invoke,refresh}) {
   }
 
   async function deployModule(name,node,printName) {
-    await invoke('vulcan.node.deploy',{module:name,target:node});
+    const device=devices.find(item=>(item.self?'local':item.id)===node)??{id:node,label:printName};
+    const moved=await moveModule({invoke,command:'vulcan.node.deploy',module:name,target:device,onWaiting:feedback});
+    if(moved)return;
     await refresh().catch(()=>{});
     return `${name} 已部署到 ${printName}`;
   }

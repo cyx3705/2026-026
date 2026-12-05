@@ -11,6 +11,7 @@ import {selectionRegistry,selectionReport} from './selection.js';
 import {validatePanel} from './panel-model.js';
 import {missingReport,walkPageNodes} from './page-tree.js';
 import {openDeviceManager} from './device-manager.js';
+import {moveModule} from './service-handoff.js';
 
 const sameId=(left,right)=>String(left??'').toLowerCase()===String(right??'').toLowerCase();
 function panelReport(state,floats) {
@@ -120,10 +121,20 @@ export function createBrowserCommands({state,workspace,dialog:openDialog,dialogF
     if(command==='aurora.module.refreshdevices') { await invoke('vulcan.node.refresh'); await refresh(); return true; }
     if(command==='aurora.module.place') {
       const data=await invoke('vulcan.node.devices'), body=el('div',undefined,'stack');
+      const choices=el('fieldset',undefined,'stack device-manager-controls');
+      const status=el('p','','device-manager-status');status.setAttribute('role','status');
+      body.append(choices,status);
       const modal=dialog(`装载设备 · ${args.name}`,body);
-      for(const device of [...data.devices,{id:'none',label:'不装载'}]) body.append(button(device.label,async()=>{
-        await invoke('vulcan.node.place',{module:args.name,target:device.self?'local':device.id});
-        modal.close(); await refresh();
+      for(const device of [...data.devices,{id:'none',label:'不装载'}]) choices.append(button(device.label,async()=>{
+        choices.disabled=true;status.textContent='';status.removeAttribute('data-error');
+        try {
+          const moved=await moveModule({invoke,command:'vulcan.node.place',module:args.name,target:device,
+            onWaiting:message=>{status.textContent=message;}});
+          if(moved)return;
+          modal.close();await refresh();
+        } catch(error) {
+          status.textContent=error.message;status.setAttribute('data-error','');
+        } finally {choices.disabled=false;}
       }));
       return true;
     }
