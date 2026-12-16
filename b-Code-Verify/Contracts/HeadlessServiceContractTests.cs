@@ -179,19 +179,27 @@ public sealed class HeadlessServiceContractTests
 
     /// <summary>
     /// REQ-SHELL-001：壳是消费网页的中间件，越少更新越好。它不引用 Aurora、宿主或任何本地工程，
-    /// 包依赖只有 MAUI 本身；源码里也不出现 aurora.* 指令名——功能要进网页，不进壳。
+    /// Windows 桌面壳（AuroraShell.Windows）只依赖 WebView2，Android 手机壳（AuroraShell）只依赖 MAUI；
+    /// 源码里也不出现 aurora.* 指令名——功能要进网页，不进壳。
     /// </summary>
     [Fact]
     public void ShellIsAPureConsumer()
     {
-        var shell = Path.Combine(RepositoryRoot(), "b-Code-Shell", "AuroraShell");
-        var project = System.Xml.Linq.XDocument.Load(Path.Combine(shell, "AuroraShell.csproj"));
-        Assert.Empty(project.Descendants("ProjectReference"));
-        Assert.Empty(project.Descendants("Reference"));
-        Assert.All(project.Descendants("PackageReference"),
+        var shellRoot = Path.Combine(RepositoryRoot(), "b-Code-Shell");
+
+        var androidProject = System.Xml.Linq.XDocument.Load(Path.Combine(shellRoot, "AuroraShell", "AuroraShell.csproj"));
+        Assert.Empty(androidProject.Descendants("ProjectReference"));
+        Assert.Empty(androidProject.Descendants("Reference"));
+        Assert.All(androidProject.Descendants("PackageReference"),
             package => Assert.StartsWith("Microsoft.Maui.", (string?)package.Attribute("Include") ?? "", StringComparison.Ordinal));
 
-        var sources = Directory.GetFiles(shell, "*.cs", SearchOption.AllDirectories)
+        var windowsProject = System.Xml.Linq.XDocument.Load(Path.Combine(shellRoot, "AuroraShell.Windows", "AuroraShell.Windows.csproj"));
+        Assert.Empty(windowsProject.Descendants("ProjectReference"));
+        Assert.Empty(windowsProject.Descendants("Reference"));
+        Assert.All(windowsProject.Descendants("PackageReference"),
+            package => Assert.Equal("Microsoft.Web.WebView2", (string?)package.Attribute("Include") ?? ""));
+
+        var sources = Directory.GetFiles(shellRoot, "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
                 && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal));
         Assert.All(sources, path =>

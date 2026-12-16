@@ -23,10 +23,6 @@ public sealed class ShellPage : ContentPage
     private readonly Entry _address = new() { Keyboard = Keyboard.Url, FontSize = 14, MinimumWidthRequest = 280 };
     private readonly HttpClient _probe = new() { Timeout = TimeSpan.FromSeconds(3) };
     private CancellationTokenSource? _connecting;
-#if WINDOWS
-    private bool _chromeAttached;
-    private Uri? _serviceOrigin;
-#endif
 
     public ShellPage()
     {
@@ -113,9 +109,6 @@ public sealed class ShellPage : ContentPage
                         if (cancellation.IsCancellationRequested)
                             return;
                         await BypassCacheAsync();
-#if WINDOWS
-                        _serviceOrigin = new Uri(address);
-#endif
                         _web.Source = new UrlWebViewSource { Url = address };
                         _web.IsVisible = true;
                         _overlay.IsVisible = false;
@@ -146,18 +139,7 @@ public sealed class ShellPage : ContentPage
     {
         if (_web.Handler?.PlatformView is null)
             return;
-#if WINDOWS
-        if (_web.Handler.PlatformView is Microsoft.UI.Xaml.Controls.WebView2 view)
-        {
-            if (!_chromeAttached)
-            {
-                await WindowChrome.AttachAsync(view, this, () => _serviceOrigin);
-                _chromeAttached = true;
-            }
-            await view.EnsureCoreWebView2Async();
-            await view.CoreWebView2.Profile.ClearBrowsingDataAsync(Microsoft.Web.WebView2.Core.CoreWebView2BrowsingDataKinds.DiskCache);
-        }
-#elif ANDROID
+#if ANDROID
         if (_web.Handler.PlatformView is Android.Webkit.WebView view)
             view.Settings.CacheMode = Android.Webkit.CacheModes.NoCache;
         await Task.CompletedTask;

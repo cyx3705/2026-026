@@ -1,34 +1,34 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-namespace AuroraShell.WinUI;
+namespace AuroraShell;
 
-/// <summary>Windows 入口：MAUI 要求的 WinUI 应用对象，只转给 <see cref="MauiProgram"/>。</summary>
-public partial class App : MauiWinUIApplication
+internal static class Program
 {
-    // 进程活着就一直持有；第二个实例据此知道壳已经开着。
     private static Mutex? _single;
 
-    public App()
+    [STAThread]
+    private static void Main()
     {
-        ActivateRunningInstance();
-        InitializeComponent();
+        if (!EnsureSingleInstance())
+            return;
+
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        Application.Run(new ShellForm());
+        GC.KeepAlive(_single);
     }
 
-    protected override MauiApp CreateMauiApp() => MauiProgram.CreateMauiApp();
-
-    /// <summary>
-    /// REQ-SHELL-006：电脑壳单实例。宿主 <c>vulcan.app.show</c> 每次都直接拉起壳（Mercury 坞按钮、快捷键），
-    /// 已开着时新进程只把旧窗口带到前台并退出，不另开一个窗口。
-    /// </summary>
-    private static void ActivateRunningInstance()
+    private static bool EnsureSingleInstance()
     {
         _single = new Mutex(true, @"Local\OneHistory.AuroraShell", out var first);
         if (first)
-            return;
+            return true;
 
         var self = Environment.ProcessId;
-        foreach (var peer in Process.GetProcessesByName(Process.GetCurrentProcess().ProcessName))
+        var name = Process.GetCurrentProcess().ProcessName;
+        foreach (var peer in Process.GetProcessesByName(name))
         {
             using (peer)
             {
@@ -40,7 +40,7 @@ public partial class App : MauiWinUIApplication
                 break;
             }
         }
-        Environment.Exit(0);
+        return false;
     }
 
     [DllImport("user32.dll")]
