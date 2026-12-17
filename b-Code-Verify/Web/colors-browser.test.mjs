@@ -24,6 +24,18 @@ test('WEB-COLOR-001: Aurora light and dark controls resolve consumed color varia
     return {body:getComputedStyle(document.body).backgroundColor,text:getComputedStyle(document.body).color,panel:getComputedStyle(document.querySelector('.panel')).backgroundColor,button:getComputedStyle(document.querySelector('button')).backgroundColor,expected:[resolved('canvas'),resolved('text'),resolved('surface-2'),resolved('surface')]};
    });
    assert.deepEqual([result.body,result.text,result.panel,result.button],result.expected,theme);
+   const selection=await page.evaluate(()=>{
+    const root=getComputedStyle(document.documentElement);
+    const probe=document.createElement('span');probe.style.backgroundColor=root.getPropertyValue('--oh-color-selection-fill');document.body.append(probe);
+    const fill=getComputedStyle(probe).backgroundColor;probe.remove();
+    const input=document.createElement('input'),log=document.createElement('div');log.className='console-log';
+    document.body.append(input,log);
+    const state={body:getComputedStyle(document.body).userSelect,button:getComputedStyle(document.querySelector('button')).userSelect,input:getComputedStyle(input).userSelect,log:getComputedStyle(log).userSelect,selection:getComputedStyle(document.body,'::selection').backgroundColor,fill};
+    input.remove();log.remove();return state;
+   });
+   assert.equal(selection.body,'none',theme);assert.equal(selection.button,'none',theme);
+   assert.equal(selection.input,'text',theme);assert.equal(selection.log,'text',theme);
+   assert.equal(selection.selection,selection.fill,theme);
   }
  }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
 });

@@ -25,3 +25,14 @@ test('WEB-COLOR-001: Diana receipt rejects partial or altered source',async()=>{
  for(const change of [{eof:false},{path:'other.json'},{encoding:'base64'},{sha256:'0'.repeat(64)}]) await assert.rejects(()=>acquire('http://localhost',fetcher(change)));
  await assert.rejects(()=>acquire('http://localhost',async()=>({ok:false,status:503})));
 });
+
+test('WEB-COLOR-001: aurora.css maps selection highlight to OneHistory token and limits text selection to content',async()=>{
+ const aurora=await readFile(new URL('../../b-Code-Web/wwwroot/aurora.css',import.meta.url),'utf8');
+ assert.match(aurora,/--selection-fill:var\(--oh-color-selection-fill\)/);
+ assert.match(aurora,/::selection\{background:var\(--selection-fill\);color:var\(--ink\)\}/);
+ assert.match(aurora,/body\{[^}]*user-select:none/);
+ assert.match(aurora,/button\{[^}]*user-select:none/);
+ for(const selector of [/input,textarea,\[contenteditable\]\{[^}]*user-select:text/,/\.console-log\s*\{[^}]*user-select:text/,/\.chat-text\s*\{[^}]*user-select:text/,/\.command-dialog-content\s*\{[^}]*user-select:text/]){
+  assert.match(aurora,selector);
+ }
+});
